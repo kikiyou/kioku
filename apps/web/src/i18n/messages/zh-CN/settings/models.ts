@@ -34,6 +34,8 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.schedule.lastRunPrefix': '上次：',
   'settings.models.schedule.lastRunNever': '上次：尚未运行',
   'settings.models.schedule.nextRunPrefix': '预计下次：',
+  'settings.models.schedule.pausedUpstreamHint':
+    '上游故障已暂停自动重试，调整模型或手动运行成功后恢复',
   'settings.models.schedule.viewUsage': '查看调用与用量',
   'settings.models.schedule.everyPrefix': '每',
   'settings.models.schedule.intervalInputAria': '{label}间隔小时',

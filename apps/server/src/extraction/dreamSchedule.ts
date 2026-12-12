@@ -2,20 +2,25 @@ import {
   DEFAULT_CROSS_MEMORY_INTERVAL_HOURS,
   DEFAULT_DREAM_INTERVAL_HOURS,
   DEFAULT_TIDY_INTERVAL_HOURS,
+  doesDreamTaskCover,
   DREAM_INTERVAL_HOURS_MAX,
   DreamRunParams,
   normalizeDreamRunParams,
   type DreamCatchupPausedReason,
   type DreamFailedItem,
+  type DreamMode,
   type DreamModeScheduleState,
   type DreamOutcome,
   type DreamProgress,
   type DreamRunSummary,
+  type DreamSchedulePausedReason,
   type DreamState,
+  type DreamTaskCoverageDescriptor,
   type OrganizeModelSummary,
   type QueuedDreamTask,
   type ReasoningEffort,
   type StandardPendingSummary,
+  type UpdateDreamSettingsInput,
 } from '@kioku/contracts'
 
 // 与后台任务队列的 DREAM_CRON = '41 * * * *' 保持一致：每小时第 41 分巡检到期模式
@@ -25,6 +30,7 @@ const HOUR_MS = 3_600_000
 const CRON_OFFSET_MS = DREAM_CRON_MINUTE * 60_000
 
 export const RECENT_RUNS_LIMIT = 20
+export const DREAM_FAILURE_BACKOFF_HOURS = [2, 6, 12, 24] as const
 export const STANDARD_CATCHUP_THRESHOLD = 16
 export const STANDARD_CATCHUP_COOLDOWN_MS = 30 * 60_000
 export const STANDARD_CATCHUP_MAX_PER_24H = 6
@@ -35,6 +41,9 @@ export interface DreamScheduleInput {
   enabled: boolean
   intervalHours: number
   lastRunAt: string | null
+  consecutiveFailures?: number | undefined
+  retryAfter?: string | null | undefined
+  pausedByUpstreamFatal?: boolean | undefined
 }
 
 export interface DreamScheduleMapInput {
@@ -47,6 +56,9 @@ export interface StoredModeSchedule {
   enabled: boolean
   intervalHours: number
   lastRunAt: string | null
+  consecutiveFailures?: number | undefined
+  retryAfter?: string | null | undefined
+  pausedByUpstreamFatal?: boolean | undefined
 }
 
 export interface StoredDreamState {
@@ -134,12 +146,37 @@ export interface OrganizeSlotSummaryInput {
   reasoningEffort?: ReasoningEffort | undefined
 }
 
+export function resolveSchedulePausedReason(
+  schedule: DreamScheduleInput,
+  now: Date,
+): DreamSchedulePausedReason | null {
+  if (!schedule.enabled) return null
+  if (schedule.pausedByUpstreamFatal) return 'upstream_fatal'
+  if (schedule.retryAfter) {
+    const retryMs = Date.parse(schedule.retryAfter)
+    if (Number.isFinite(retryMs) && now.getTime() < retryMs) {
+      const lastMs = schedule.lastRunAt ? Date.parse(schedule.lastRunAt) : Number.NaN
+      const normalDueMs = Number.isFinite(lastMs)
+        ? lastMs + schedule.intervalHours * HOUR_MS
+        : Number.NEGATIVE_INFINITY
+      if (retryMs > normalDueMs) return 'backoff'
+    }
+  }
+  return null
+}
+
 export function isModeScheduleDue(schedule: DreamScheduleInput, now: Date): boolean {
   if (!schedule.enabled) return false
+  if (schedule.pausedByUpstreamFatal) return false
+  const nowMs = now.getTime()
+  if (schedule.retryAfter) {
+    const retryMs = Date.parse(schedule.retryAfter)
+    if (Number.isFinite(retryMs) && nowMs < retryMs) return false
+  }
   if (!schedule.lastRunAt) return true
   const last = Date.parse(schedule.lastRunAt)
   if (Number.isNaN(last)) return true
-  return now.getTime() - last >= schedule.intervalHours * HOUR_MS
+  return nowMs - last >= schedule.intervalHours * HOUR_MS
 }
 
 // 计算 >= targetMs 的最近一个每小时 :41:00.000Z 巡检时刻
@@ -149,9 +186,10 @@ function nextCronTickAtOrAfter(targetMs: number): number {
   return candidate >= targetMs ? candidate : candidate + HOUR_MS
 }
 
-// 依据真实巡检节拍与间隔口径推算下一次计划执行时间，仅在开启定时且间隔合法时返回 ISO 字符串
+// 依据真实巡检节拍、周期与失败退避口径推算下一次计划执行时间，关闭或上游致命暂停时返回 null
 export function computeNextDreamRunAt(schedule: DreamScheduleInput, now: Date): string | null {
   if (!schedule.enabled) return null
+  if (schedule.pausedByUpstreamFatal) return null
   if (!Number.isFinite(schedule.intervalHours) || schedule.intervalHours < 1) return null
   const nowMs = now.getTime()
   if (!Number.isFinite(nowMs)) return null
@@ -161,7 +199,13 @@ export function computeNextDreamRunAt(schedule: DreamScheduleInput, now: Date): 
     const lastMs = Date.parse(schedule.lastRunAt)
     if (Number.isFinite(lastMs)) {
       const dueMs = lastMs + schedule.intervalHours * HOUR_MS
-      targetMs = Math.max(nowMs, dueMs)
+      targetMs = Math.max(targetMs, dueMs)
+    }
+  }
+  if (schedule.retryAfter) {
+    const retryMs = Date.parse(schedule.retryAfter)
+    if (Number.isFinite(retryMs)) {
+      targetMs = Math.max(targetMs, retryMs)
     }
   }
   return new Date(nextCronTickAtOrAfter(targetMs)).toISOString()
@@ -172,11 +216,20 @@ function enrichModeSchedule(
   now: Date,
   catchup?: StandardCatchupOverlay,
 ): DreamModeScheduleState {
+  const pausedReason = resolveSchedulePausedReason(schedule, now)
+  const consecutiveFailures =
+    schedule.enabled &&
+    typeof schedule.consecutiveFailures === 'number' &&
+    schedule.consecutiveFailures > 0
+      ? schedule.consecutiveFailures
+      : undefined
   return {
     enabled: schedule.enabled,
     intervalHours: schedule.intervalHours,
     lastRunAt: schedule.lastRunAt,
     nextRunAt: computeNextDreamRunAt(schedule, now),
+    ...(consecutiveFailures !== undefined ? { consecutiveFailures } : {}),
+    ...(pausedReason !== null ? { pausedReason } : {}),
     ...(catchup
       ? {
           catchupActive: catchup.catchupActive,
@@ -315,6 +368,17 @@ function parseIntervalHours(raw: unknown, fallback: number): number {
 function parseModeSchedule(raw: unknown, fallback: StoredModeSchedule): StoredModeSchedule {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...fallback }
   const rec = raw as Record<string, unknown>
+  const consecutiveFailures =
+    typeof rec.consecutiveFailures === 'number' &&
+    Number.isInteger(rec.consecutiveFailures) &&
+    rec.consecutiveFailures >= 1
+      ? rec.consecutiveFailures
+      : undefined
+  const retryAfter =
+    typeof rec.retryAfter === 'string' && Number.isFinite(Date.parse(rec.retryAfter))
+      ? rec.retryAfter
+      : undefined
+  const pausedByUpstreamFatal = rec.pausedByUpstreamFatal === true ? true : undefined
   return {
     enabled: typeof rec.enabled === 'boolean' ? rec.enabled : fallback.enabled,
     intervalHours: parseIntervalHours(rec.intervalHours, fallback.intervalHours),
@@ -324,6 +388,9 @@ function parseModeSchedule(raw: unknown, fallback: StoredModeSchedule): StoredMo
         : rec.lastRunAt === null
           ? null
           : fallback.lastRunAt,
+    ...(consecutiveFailures !== undefined ? { consecutiveFailures } : {}),
+    ...(retryAfter !== undefined ? { retryAfter } : {}),
+    ...(pausedByUpstreamFatal ? { pausedByUpstreamFatal: true } : {}),
   }
 }
 
@@ -452,7 +519,11 @@ export function resolveLastStandardFinishedAt(stored: StoredDreamState): string 
 }
 
 function updateStandardCatchupState(
-  current: { standardCatchupTimestamps: readonly string[]; catchupPausedByFailure: boolean },
+  current: {
+    standardCatchupTimestamps: readonly string[]
+    catchupPausedByFailure: boolean
+    standardPausedByUpstreamFatal?: boolean | undefined
+  },
   summary: DreamRunSummary,
   options: RecordDreamRunsOptions,
 ): { standardCatchupTimestamps: string[]; catchupPausedByFailure: boolean } {
@@ -479,7 +550,10 @@ function updateStandardCatchupState(
       nextPaused = true
     } else if (
       summary.outcome === 'ok' ||
-      summary.outcome === 'skipped' ||
+      (summary.outcome === 'skipped' &&
+        !summary.error &&
+        !summary.params?.targetShortIds?.length &&
+        !current.standardPausedByUpstreamFatal) ||
       (summary.outcome === 'partial' && succeeded > 0 && failedCount === 0)
     ) {
       nextPaused = false
@@ -489,6 +563,149 @@ function updateStandardCatchupState(
   return {
     standardCatchupTimestamps: nextTimestamps,
     catchupPausedByFailure: nextPaused,
+  }
+}
+
+type ScheduleKey = 'standard' | 'crossMemory' | 'tidy'
+
+function modeToScheduleKey(mode: DreamMode): ScheduleKey {
+  if (mode === 'cross_memory') return 'crossMemory'
+  if (mode === 'tidy') return 'tidy'
+  return 'standard'
+}
+
+function clearScheduleFailure(schedule: StoredModeSchedule): StoredModeSchedule {
+  return {
+    enabled: schedule.enabled,
+    intervalHours: schedule.intervalHours,
+    lastRunAt: schedule.lastRunAt,
+  }
+}
+
+function clearScheduleFatalPause(schedule: StoredModeSchedule): StoredModeSchedule {
+  if (!schedule.pausedByUpstreamFatal) return schedule
+  return {
+    enabled: schedule.enabled,
+    intervalHours: schedule.intervalHours,
+    lastRunAt: schedule.lastRunAt,
+    ...(schedule.consecutiveFailures !== undefined
+      ? { consecutiveFailures: schedule.consecutiveFailures }
+      : {}),
+    ...(schedule.retryAfter !== undefined ? { retryAfter: schedule.retryAfter } : {}),
+  }
+}
+
+function hasScheduleFailureState(schedule: StoredModeSchedule): boolean {
+  return Boolean(
+    schedule.pausedByUpstreamFatal ||
+    schedule.retryAfter ||
+    (schedule.consecutiveFailures && schedule.consecutiveFailures > 0),
+  )
+}
+
+function isEffectiveRecoveryRun(
+  summary: DreamRunSummary,
+  options: RecordDreamRunsOptions = {},
+): boolean {
+  if (options.fatalAbort) return false
+  if (summary.outcome === 'ok') return true
+  if (summary.outcome === 'skipped') {
+    return !summary.error && !summary.params?.targetShortIds?.length
+  }
+  return false
+}
+
+export function applyDreamConfigPatch(
+  current: StoredDreamState,
+  patch: UpdateDreamSettingsInput,
+  options: { markConfiguredByUser?: boolean | undefined } = {},
+): StoredDreamState {
+  const nextEnabled = patch.enabled !== undefined ? patch.enabled : current.enabled
+  const nextInterval =
+    patch.intervalHours !== undefined ? patch.intervalHours : current.intervalHours
+  const nextConfiguredByUser =
+    options.markConfiguredByUser === false ? current.configuredByUser : true
+
+  const mergeMode = (
+    prev: StoredModeSchedule,
+    enabled: boolean,
+    intervalHours: number,
+  ): StoredModeSchedule => {
+    const base: StoredModeSchedule = { ...prev, enabled, intervalHours }
+    return !enabled || !prev.enabled ? clearScheduleFailure(base) : base
+  }
+  const resetStandardCatchupPause = !nextEnabled || !current.schedules.standard.enabled
+
+  return {
+    ...current,
+    enabled: nextEnabled,
+    intervalHours: nextInterval,
+    ...(nextConfiguredByUser !== undefined ? { configuredByUser: nextConfiguredByUser } : {}),
+    catchupPausedByFailure: resetStandardCatchupPause ? false : current.catchupPausedByFailure,
+    schedules: {
+      standard: mergeMode(current.schedules.standard, nextEnabled, nextInterval),
+      crossMemory: mergeMode(
+        current.schedules.crossMemory,
+        patch.crossMemory?.enabled ?? current.schedules.crossMemory.enabled,
+        patch.crossMemory?.intervalHours ?? current.schedules.crossMemory.intervalHours,
+      ),
+      tidy: mergeMode(
+        current.schedules.tidy,
+        patch.tidy?.enabled ?? current.schedules.tidy.enabled,
+        patch.tidy?.intervalHours ?? current.schedules.tidy.intervalHours,
+      ),
+    },
+  }
+}
+
+// 将单条失败重试关联到目标记录，并一并结案同范围下不晚于目标记录的未处理异常，取消排队时可整体回滚
+export function applyDreamRunRetried(
+  current: StoredDreamState,
+  runId: string,
+  retriedByRunId: string,
+  coverTask?: DreamTaskCoverageDescriptor,
+): StoredDreamState | null {
+  const targetIdx = current.recentRuns.findIndex((run) => run.id === runId)
+  if (targetIdx === -1) return null
+  let changed = false
+  const nextRuns = current.recentRuns.map((run, idx) => {
+    if (run.id === retriedByRunId) return run
+    if (idx === targetIdx) {
+      changed = true
+      return { ...run, retriedByRunId }
+    }
+    if (
+      idx > targetIdx &&
+      coverTask &&
+      (run.outcome === 'failed' || run.outcome === 'partial') &&
+      !run.retriedByRunId &&
+      doesDreamTaskCover(coverTask, run)
+    ) {
+      changed = true
+      return { ...run, retriedByRunId }
+    }
+    return run
+  })
+  if (!changed) return null
+  return { ...current, recentRuns: nextRuns }
+}
+
+export function applyClearDreamScheduleFailurePauses(
+  current: StoredDreamState,
+): StoredDreamState | null {
+  const anySchedulePaused =
+    hasScheduleFailureState(current.schedules.standard) ||
+    hasScheduleFailureState(current.schedules.crossMemory) ||
+    hasScheduleFailureState(current.schedules.tidy)
+  if (!anySchedulePaused && !current.catchupPausedByFailure) return null
+  return {
+    ...current,
+    schedules: {
+      standard: clearScheduleFailure(current.schedules.standard),
+      crossMemory: clearScheduleFailure(current.schedules.crossMemory),
+      tidy: clearScheduleFailure(current.schedules.tidy),
+    },
+    catchupPausedByFailure: false,
   }
 }
 
@@ -507,28 +724,104 @@ export function applyRecordedDreamRuns(
   let lastError = current.lastError
   let standardCatchupTimestamps = [...current.standardCatchupTimestamps]
   let catchupPausedByFailure = current.catchupPausedByFailure
-  const prepended: DreamRunSummary[] = []
+  let nextRecentRuns: DreamRunSummary[] = [...current.recentRuns]
 
   for (const summary of summaries) {
-    const runMode = summary.mode ?? 'standard'
+    const runMode: DreamMode = summary.mode ?? 'standard'
+    const scheduleKey = modeToScheduleKey(runMode)
+    const failedCount = summary.failedItems?.length ?? 0
+    const succeeded = options.succeededCount ?? Math.max(0, summary.considered - failedCount)
+    const isZeroProgressPartial =
+      summary.outcome === 'partial' && succeeded === 0 && failedCount > 0
+    const isHardFailure =
+      summary.outcome === 'failed' ||
+      Boolean(options.fatalAbort) ||
+      (!options.softWallReached && isZeroProgressPartial)
+
     if (shouldAdvanceModeScheduleClock(summary)) {
-      if (runMode === 'cross_memory') {
-        nextSchedules.crossMemory.lastRunAt = summary.createdAt
-      } else if (runMode === 'tidy') {
-        nextSchedules.tidy.lastRunAt = summary.createdAt
-      } else {
-        nextSchedules.standard.lastRunAt = summary.createdAt
+      nextSchedules[scheduleKey].lastRunAt = summary.createdAt
+    }
+
+    if (summary.outcome !== 'cancelled') {
+      if (options.fatalAbort) {
+        const nextCount = (nextSchedules[scheduleKey].consecutiveFailures ?? 0) + 1
+        for (const key of ['standard', 'crossMemory', 'tidy'] as const) {
+          const prev = nextSchedules[key]
+          nextSchedules[key] = {
+            enabled: prev.enabled,
+            intervalHours: prev.intervalHours,
+            lastRunAt: prev.lastRunAt,
+            ...(key === scheduleKey
+              ? { consecutiveFailures: nextCount }
+              : prev.consecutiveFailures !== undefined
+                ? { consecutiveFailures: prev.consecutiveFailures }
+                : {}),
+            pausedByUpstreamFatal: true,
+          }
+        }
+        catchupPausedByFailure = true
+      } else if (isHardFailure) {
+        if (!summary.params?.targetShortIds?.length) {
+          const nextCount = (nextSchedules[scheduleKey].consecutiveFailures ?? 0) + 1
+          const backoffHours =
+            DREAM_FAILURE_BACKOFF_HOURS[
+              Math.min(nextCount - 1, DREAM_FAILURE_BACKOFF_HOURS.length - 1)
+            ]!
+          const parsedCreated = Date.parse(summary.createdAt)
+          const refMs = Number.isFinite(parsedCreated) ? parsedCreated : Date.now()
+          nextSchedules[scheduleKey] = {
+            ...nextSchedules[scheduleKey],
+            consecutiveFailures: nextCount,
+            retryAfter: new Date(refMs + backoffHours * HOUR_MS).toISOString(),
+          }
+        }
+      } else if (summary.outcome === 'ok' || (summary.outcome === 'partial' && succeeded > 0)) {
+        const hadFatalPause =
+          nextSchedules.standard.pausedByUpstreamFatal ||
+          nextSchedules.crossMemory.pausedByUpstreamFatal ||
+          nextSchedules.tidy.pausedByUpstreamFatal
+        nextSchedules[scheduleKey] = clearScheduleFailure(nextSchedules[scheduleKey])
+        nextSchedules.standard = clearScheduleFatalPause(nextSchedules.standard)
+        nextSchedules.crossMemory = clearScheduleFatalPause(nextSchedules.crossMemory)
+        nextSchedules.tidy = clearScheduleFatalPause(nextSchedules.tidy)
+        if (hadFatalPause) catchupPausedByFailure = false
+      } else if (summary.outcome === 'skipped' && !summary.error) {
+        if (
+          !summary.params?.targetShortIds?.length &&
+          !nextSchedules[scheduleKey].pausedByUpstreamFatal
+        ) {
+          nextSchedules[scheduleKey] = clearScheduleFailure(nextSchedules[scheduleKey])
+        }
       }
     }
+
     if (runMode === 'standard') {
       const nextCatchup = updateStandardCatchupState(
-        { standardCatchupTimestamps, catchupPausedByFailure },
+        {
+          standardCatchupTimestamps,
+          catchupPausedByFailure,
+          standardPausedByUpstreamFatal: nextSchedules.standard.pausedByUpstreamFatal,
+        },
         summary,
         options,
       )
       standardCatchupTimestamps = nextCatchup.standardCatchupTimestamps
       catchupPausedByFailure = nextCatchup.catchupPausedByFailure
     }
+
+    if (isEffectiveRecoveryRun(summary, options)) {
+      nextRecentRuns = nextRecentRuns.map((run) => {
+        if (
+          (run.outcome === 'failed' || run.outcome === 'partial') &&
+          !run.retriedByRunId &&
+          doesDreamTaskCover(summary, run)
+        ) {
+          return { ...run, retriedByRunId: summary.id }
+        }
+        return run
+      })
+    }
+
     if (!options.preserveLastOutcome) {
       lastRunAt = summary.createdAt
       lastOutcome = summary.outcome
@@ -536,7 +829,7 @@ export function applyRecordedDreamRuns(
     } else if (lastRunAt === null) {
       lastRunAt = summary.createdAt
     }
-    prepended.unshift(summary)
+    nextRecentRuns = [summary, ...nextRecentRuns]
   }
 
   return {
@@ -547,7 +840,7 @@ export function applyRecordedDreamRuns(
     lastRunAt,
     lastOutcome,
     lastError,
-    recentRuns: [...prepended, ...current.recentRuns].slice(0, RECENT_RUNS_LIMIT),
+    recentRuns: nextRecentRuns.slice(0, RECENT_RUNS_LIMIT),
   }
 }
 
@@ -568,6 +861,9 @@ export function evaluateStandardCatchup(input: {
   }).length
 
   if (!input.schedule.enabled) {
+    return { shouldEnqueue: false, catchupActive: false, pausedReason: null, recentCatchups24h }
+  }
+  if (resolveSchedulePausedReason(input.schedule, input.now) !== null) {
     return { shouldEnqueue: false, catchupActive: false, pausedReason: null, recentCatchups24h }
   }
   if (input.pending.total === 0) {

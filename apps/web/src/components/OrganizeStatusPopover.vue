@@ -292,6 +292,20 @@ function onOpenTasks() {
               <span v-else-if="!hasActiveOrganizeModel" class="shrink-0 text-warning">
                 {{ t('organize.popover.awaitingChatModel') }}
               </span>
+              <span v-else-if="sched.pausedReason === 'upstream_fatal'" class="shrink-0 text-error">
+                {{ t('organize.popover.schedulePausedUpstream') }}
+              </span>
+              <span
+                v-else-if="sched.pausedReason === 'backoff' && sched.nextRunAt"
+                class="shrink-0 text-warning"
+                :title="formatTime(sched.nextRunAt)"
+              >
+                {{
+                  t('organize.popover.nextRunBackoff', {
+                    time: formatScheduledTime(sched.nextRunAt, now),
+                  })
+                }}
+              </span>
               <span
                 v-else-if="sched.nextRunAt"
                 class="shrink-0"

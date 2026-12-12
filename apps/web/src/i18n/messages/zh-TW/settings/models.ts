@@ -36,6 +36,8 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.schedule.lastRunPrefix': '上次：',
   'settings.models.schedule.lastRunNever': '上次：尚未執行',
   'settings.models.schedule.nextRunPrefix': '預計下次：',
+  'settings.models.schedule.pausedUpstreamHint':
+    '上游故障已暫停自動重試，調整模型或手動執行成功後恢復',
   'settings.models.schedule.viewUsage': '檢視呼叫與用量',
   'settings.models.schedule.everyPrefix': '每',
   'settings.models.schedule.intervalInputAria': '{label}間隔小時',

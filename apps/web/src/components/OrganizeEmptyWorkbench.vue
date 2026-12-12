@@ -463,6 +463,23 @@ function outcomeTone(outcome: DreamOutcome): string {
               {{ t('organize.popover.awaitingChatModel') }}
             </span>
             <span
+              v-else-if="sched.pausedReason === 'upstream_fatal'"
+              class="ov-sched-next text-xs text-error"
+            >
+              {{ t('organize.popover.schedulePausedUpstream') }}
+            </span>
+            <span
+              v-else-if="sched.pausedReason === 'backoff' && sched.nextRunAt"
+              class="ov-sched-next text-xs text-warning"
+              :title="formatTime(sched.nextRunAt)"
+            >
+              {{
+                t('organize.popover.nextRunBackoff', {
+                  time: formatScheduledTime(sched.nextRunAt, now),
+                })
+              }}
+            </span>
+            <span
               v-else-if="sched.nextRunAt"
               class="ov-sched-next text-xs text-toned"
               :title="formatTime(sched.nextRunAt)"

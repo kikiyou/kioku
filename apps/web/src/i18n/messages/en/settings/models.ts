@@ -41,6 +41,8 @@ export const enSettingsModelsMessages = {
   'settings.models.schedule.lastRunPrefix': 'Last run: ',
   'settings.models.schedule.lastRunNever': 'Last run: never',
   'settings.models.schedule.nextRunPrefix': 'Next run: ',
+  'settings.models.schedule.pausedUpstreamHint':
+    'Paused after upstream failure; resumes after updating the model or a successful run',
   'settings.models.schedule.viewUsage': 'View usage & logs',
   'settings.models.schedule.everyPrefix': 'Every',
   'settings.models.schedule.intervalInputAria': '{label} interval in hours',

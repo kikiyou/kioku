@@ -1,12 +1,15 @@
-import type {
-  DreamFailedItem,
-  DreamMode,
-  DreamOutcome,
-  DreamRunParams,
-  DreamRunSummary,
-  DreamState,
-  EmbeddingBackfillRunSummary,
-  EmbeddingBackfillState,
+import {
+  doesDreamTaskCover,
+  dreamTaskSignature,
+  normalizeShortId,
+  type DreamFailedItem,
+  type DreamMode,
+  type DreamOutcome,
+  type DreamRunParams,
+  type DreamRunSummary,
+  type DreamState,
+  type EmbeddingBackfillRunSummary,
+  type EmbeddingBackfillState,
 } from '@kioku/contracts'
 
 import type { InjectionKey } from 'vue'
@@ -43,23 +46,141 @@ export interface TaskHistoryItem {
   errorDetail?: string | null
   failedItems?: DreamFailedItem[]
   params?: DreamRunParams
+  abortedReason?: string | null
+  considered?: number
   retriedByRunId?: string | null
+  supersededByRunId?: string | null
   finishedAt: string
   routeTarget: 'inbox' | 'models' | null
 }
+
+export interface TaskIssueGroup {
+  groupKey: string
+  latest: TaskHistoryItem
+  items: TaskHistoryItem[]
+  count: number
+  firstFinishedAt: string
+  keys: string[]
+}
+
+export type IssueRetryConflictState = 'running' | 'queued' | null
 
 export function isTaskIssueOutcome(outcome: DreamOutcome): boolean {
   return outcome === 'failed' || outcome === 'partial'
 }
 
 export function isActiveTaskIssue(
-  item: Pick<TaskHistoryItem, 'key' | 'outcome' | 'retriedByRunId'>,
+  item: Pick<TaskHistoryItem, 'key' | 'outcome' | 'retriedByRunId' | 'supersededByRunId'>,
   dismissedKeys?: ReadonlySet<string>,
 ): boolean {
   if (!isTaskIssueOutcome(item.outcome)) return false
-  if (item.retriedByRunId) return false
+  if (item.retriedByRunId || item.supersededByRunId) return false
   if (dismissedKeys?.has(item.key)) return false
   return true
+}
+
+export function taskIssueGroupKey(
+  item: Pick<
+    TaskHistoryItem,
+    'id' | 'source' | 'mode' | 'outcome' | 'params' | 'failedItems' | 'abortedReason'
+  >,
+): string {
+  if (item.source === 'backfill') return 'backfill'
+  const base = dreamTaskSignature({
+    mode: item.mode ?? 'standard',
+    ...item.params,
+    forceRegenerate: Boolean(item.params?.forceRegenerate),
+  })
+  if (item.outcome === 'partial') {
+    if (item.abortedReason) return `dream:partial-aborted:${item.id}`
+    if (item.failedItems?.length) {
+      const failedIds = [
+        ...new Set(item.failedItems.map((entry) => normalizeShortId(entry.shortId))),
+      ].sort()
+      return `dream:partial:${base}|failed=${failedIds.join(',')}`
+    }
+    return `dream:partial:${base}`
+  }
+  return `dream:full:${base}`
+}
+
+export function groupTaskIssues(issues: readonly TaskHistoryItem[]): TaskIssueGroup[] {
+  const byKey = new Map<string, TaskHistoryItem[]>()
+  for (const item of issues) {
+    const groupKey = taskIssueGroupKey(item)
+    const list = byKey.get(groupKey)
+    if (list) list.push(item)
+    else byKey.set(groupKey, [item])
+  }
+  const groups: TaskIssueGroup[] = []
+  for (const [groupKey, items] of byKey) {
+    const latest = items[0]!
+    const oldest = items[items.length - 1]!
+    groups.push({
+      groupKey,
+      latest,
+      items,
+      count: items.length,
+      firstFinishedAt: oldest.finishedAt,
+      keys: items.map((i) => i.key),
+    })
+  }
+  return groups
+}
+
+function resolveRetryParamsForItem(
+  item: Pick<TaskHistoryItem, 'mode' | 'outcome' | 'trigger' | 'params' | 'failedItems'>,
+  scope?: 'failed_only' | 'full',
+): DreamRunParams | undefined {
+  const mode: DreamMode = item.mode ?? 'standard'
+  const failedShortIds = [
+    ...new Set((item.failedItems ?? []).map((entry) => normalizeShortId(entry.shortId))),
+  ]
+  const effectiveScope =
+    scope ?? (item.outcome === 'partial' && failedShortIds.length > 0 ? 'failed_only' : 'full')
+  if (effectiveScope === 'failed_only' && failedShortIds.length > 0) {
+    return {
+      targetShortIds: failedShortIds,
+      ...(mode === 'tidy' && item.params?.pinnedFirst !== undefined
+        ? { pinnedFirst: item.params.pinnedFirst }
+        : {}),
+      ...(item.trigger === 'manual' && item.params?.forceRegenerate
+        ? { forceRegenerate: true }
+        : {}),
+    }
+  }
+  if (item.params) return item.params
+  if (mode === 'cross_memory') return { scope: 'full_corpus' }
+  if (mode === 'tidy') return { limit: item.trigger === 'scheduled' ? 20 : 10, pinnedFirst: true }
+  return undefined
+}
+
+export function resolveIssueRetryConflict(
+  dreamState: DreamState | null,
+  item: Pick<TaskHistoryItem, 'source' | 'mode' | 'outcome' | 'trigger' | 'params' | 'failedItems'>,
+  scope?: 'failed_only' | 'full',
+): IssueRetryConflictState {
+  if (!dreamState || item.source !== 'dream') return null
+  const mode: DreamMode = item.mode ?? 'standard'
+  const params = resolveRetryParamsForItem(item, scope)
+  const retrySig = dreamTaskSignature({ mode, ...params })
+  const matches = (task: { mode: DreamMode; params?: DreamRunParams | undefined }) =>
+    dreamTaskSignature({ mode: task.mode, ...task.params }) === retrySig ||
+    doesDreamTaskCover(task, { mode, params })
+
+  if (dreamState.running) {
+    if (dreamState.activeTask && matches(dreamState.activeTask)) return 'running'
+    if (
+      !dreamState.activeTask &&
+      dreamState.progress &&
+      matches({ mode: dreamState.progress.mode })
+    )
+      return 'running'
+  }
+  for (const queued of dreamState.queued ?? []) {
+    if (matches(queued)) return 'queued'
+  }
+  return null
 }
 
 export function parseDismissedIssueKeys(raw: string | null): Set<string> {
@@ -88,14 +209,14 @@ export function serializeDismissedIssueKeys(
 export function splitTaskHistory(
   items: readonly TaskHistoryItem[],
   dismissedKeys?: ReadonlySet<string>,
-): { issues: TaskHistoryItem[]; recent: TaskHistoryItem[] } {
+): { issues: TaskHistoryItem[]; issueGroups: TaskIssueGroup[]; recent: TaskHistoryItem[] } {
   const issues: TaskHistoryItem[] = []
   const recent: TaskHistoryItem[] = []
   for (const item of items) {
     if (isActiveTaskIssue(item, dismissedKeys)) issues.push(item)
     else recent.push(item)
   }
-  return { issues, recent }
+  return { issues, issueGroups: groupTaskIssues(issues), recent }
 }
 
 const PLAIN_CANCEL_REASON = /^(?:已(?:手动|手動)?取消|(?:manually )?cancell?ed)$/i
@@ -265,6 +386,8 @@ export function mergeTaskHistory(
         errorDetail: resolveDreamErrorDetail(run),
         ...(run.failedItems?.length ? { failedItems: run.failedItems } : {}),
         ...(run.params ? { params: run.params } : {}),
+        ...(run.abortedReason !== undefined ? { abortedReason: run.abortedReason } : {}),
+        considered: run.considered,
         ...(run.retriedByRunId ? { retriedByRunId: run.retriedByRunId } : {}),
         finishedAt: run.createdAt,
         routeTarget: run.suggested > 0 || isTaskIssueOutcome(run.outcome) ? 'inbox' : null,
@@ -365,6 +488,30 @@ export function mergeTaskHistory(
     if (diff !== 0) return diff
     return b.finishedAt.localeCompare(a.finishedAt)
   })
+
+  // 结合较新有效完成记录派生已恢复标记，确保升级前已滞留的历史失败项在同类成功后自动退出异常置顶
+  const dreamRecoveries: TaskHistoryItem[] = []
+  let latestBackfillOkId: string | null = null
+  for (const item of merged) {
+    if (item.source === 'backfill') {
+      if (item.outcome === 'ok' && !latestBackfillOkId) {
+        latestBackfillOkId = item.id
+      } else if (isTaskIssueOutcome(item.outcome) && latestBackfillOkId) {
+        item.supersededByRunId = latestBackfillOkId
+      }
+      continue
+    }
+    if (isTaskIssueOutcome(item.outcome) && !item.retriedByRunId) {
+      const covering = dreamRecoveries.find((rec) => doesDreamTaskCover(rec, item))
+      if (covering) item.supersededByRunId = covering.id
+    }
+    const isEffectiveDreamRecovery =
+      item.outcome === 'ok' ||
+      (item.outcome === 'skipped' && !item.error && !item.params?.targetShortIds?.length)
+    if (isEffectiveDreamRecovery) {
+      dreamRecoveries.push(item)
+    }
+  }
 
   return merged.slice(0, limit)
 }

@@ -7,6 +7,7 @@ import {
   type DreamProgress,
   type DreamRunSummary,
   type DreamState,
+  type DreamTaskCoverageDescriptor,
   type Locale,
   type ModelBindingsConfig,
   type ModelKind,
@@ -28,6 +29,9 @@ import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
 import {
+  applyClearDreamScheduleFailurePauses,
+  applyDreamConfigPatch,
+  applyDreamRunRetried,
   applyRecordedDreamRuns,
   buildDreamStateView,
   DEFAULT_DREAM_STATE,
@@ -900,50 +904,12 @@ export async function updateDreamConfig(
   patch: UpdateDreamSettingsInput,
   options: { markConfiguredByUser?: boolean | undefined } = {},
 ): Promise<StoredDreamState> {
-  const current = parseStoredDreamState(
-    (await db.select().from(settings).where(eq(settings.key, DREAM_STATE_SETTING_KEY)).limit(1))[0]
-      ?.value,
-  )
-  const nextEnabled = patch.enabled !== undefined ? patch.enabled : current.enabled
-  const nextInterval =
-    patch.intervalHours !== undefined ? patch.intervalHours : current.intervalHours
-  const nextConfiguredByUser =
-    options.markConfiguredByUser === false ? current.configuredByUser : true
-  const next: StoredDreamState = {
-    ...current,
-    enabled: nextEnabled,
-    intervalHours: nextInterval,
-    ...(nextConfiguredByUser !== undefined ? { configuredByUser: nextConfiguredByUser } : {}),
-    schedules: {
-      standard: {
-        ...current.schedules.standard,
-        enabled: nextEnabled,
-        intervalHours: nextInterval,
-      },
-      crossMemory: {
-        ...current.schedules.crossMemory,
-        ...(patch.crossMemory?.enabled !== undefined ? { enabled: patch.crossMemory.enabled } : {}),
-        ...(patch.crossMemory?.intervalHours !== undefined
-          ? { intervalHours: patch.crossMemory.intervalHours }
-          : {}),
-      },
-      tidy: {
-        ...current.schedules.tidy,
-        ...(patch.tidy?.enabled !== undefined ? { enabled: patch.tidy.enabled } : {}),
-        ...(patch.tidy?.intervalHours !== undefined
-          ? { intervalHours: patch.tidy.intervalHours }
-          : {}),
-      },
-    },
-  }
-  await db
-    .insert(settings)
-    .values({ key: DREAM_STATE_SETTING_KEY, value: next, updatedAt: sql`now()` })
-    .onConflictDoUpdate({
-      target: settings.key,
-      set: { value: next, updatedAt: sql`now()` },
-    })
-  return next
+  let updated: StoredDreamState = DEFAULT_DREAM_STATE
+  await updateDreamStateRow(db, (current) => {
+    updated = applyDreamConfigPatch(current, patch, options)
+    return updated
+  })
+  return updated
 }
 
 async function updateDreamStateRow(
@@ -981,20 +947,15 @@ export async function markDreamRunRetried(
   db: Db | Tx,
   runId: string,
   retriedByRunId: string,
+  coverTask?: DreamTaskCoverageDescriptor,
 ): Promise<boolean> {
-  return updateDreamStateRow(db, (current) => {
-    let matched = false
-    const nextRuns = current.recentRuns.map((run) => {
-      if (run.id !== runId) return run
-      matched = true
-      return { ...run, retriedByRunId }
-    })
-    if (!matched) return null
-    return {
-      ...current,
-      recentRuns: nextRuns,
-    }
-  })
+  return updateDreamStateRow(db, (current) =>
+    applyDreamRunRetried(current, runId, retriedByRunId, coverTask),
+  )
+}
+
+export async function clearDreamScheduleFailurePauses(db: Db | Tx): Promise<boolean> {
+  return updateDreamStateRow(db, applyClearDreamScheduleFailurePauses)
 }
 
 // 当等待中的重试任务被手动移出或清空时，回滚原记录的 retriedByRunId，使其重新进入待恢复异常视图

@@ -4,6 +4,7 @@ import {
   type DreamCatchupPausedReason,
   type DreamMode,
   type DreamRunParams,
+  type DreamSchedulePausedReason,
   type DreamState,
   type DreamSuggestionView,
   type ReorganizeSuggestionsResponse,
@@ -33,8 +34,15 @@ export interface OrganizeScheduleItem {
   intervalHours: number
   lastRunAt: string | null
   nextRunAt: string | null
+  consecutiveFailures?: number
+  pausedReason?: DreamSchedulePausedReason | null
   catchupActive?: boolean
   catchupPausedReason?: DreamCatchupPausedReason | null
+}
+
+export interface SchedulePauseBadgeInfo {
+  label: string
+  tone: 'is-err' | 'is-warn'
 }
 
 export interface ActiveDreamTaskEntry {
@@ -137,6 +145,12 @@ export function buildOrganizeScheduleItems(state: DreamState | null): OrganizeSc
       intervalHours: sc?.standard.intervalHours ?? state?.intervalHours ?? 24,
       lastRunAt: sc?.standard.lastRunAt ?? state?.lastRunAt ?? null,
       nextRunAt: sc?.standard.nextRunAt ?? null,
+      ...(sc?.standard.consecutiveFailures !== undefined
+        ? { consecutiveFailures: sc.standard.consecutiveFailures }
+        : {}),
+      ...(sc?.standard.pausedReason !== undefined
+        ? { pausedReason: sc.standard.pausedReason }
+        : {}),
       ...(sc?.standard.catchupActive !== undefined
         ? { catchupActive: sc.standard.catchupActive }
         : {}),
@@ -152,6 +166,12 @@ export function buildOrganizeScheduleItems(state: DreamState | null): OrganizeSc
       intervalHours: sc?.crossMemory.intervalHours ?? 168,
       lastRunAt: sc?.crossMemory.lastRunAt ?? null,
       nextRunAt: sc?.crossMemory.nextRunAt ?? null,
+      ...(sc?.crossMemory.consecutiveFailures !== undefined
+        ? { consecutiveFailures: sc.crossMemory.consecutiveFailures }
+        : {}),
+      ...(sc?.crossMemory.pausedReason !== undefined
+        ? { pausedReason: sc.crossMemory.pausedReason }
+        : {}),
     },
     {
       mode: 'tidy',
@@ -161,6 +181,10 @@ export function buildOrganizeScheduleItems(state: DreamState | null): OrganizeSc
       intervalHours: sc?.tidy.intervalHours ?? 72,
       lastRunAt: sc?.tidy.lastRunAt ?? null,
       nextRunAt: sc?.tidy.nextRunAt ?? null,
+      ...(sc?.tidy.consecutiveFailures !== undefined
+        ? { consecutiveFailures: sc.tidy.consecutiveFailures }
+        : {}),
+      ...(sc?.tidy.pausedReason !== undefined ? { pausedReason: sc.tidy.pausedReason } : {}),
     },
   ]
 }
@@ -199,6 +223,25 @@ export function formatCatchupBadge(
   }
   if (catchupPausedReason === 'cooldown') {
     return { label: t('organize.popover.catchupPausedCooldown'), tone: 'is-warn' }
+  }
+  return null
+}
+
+export function formatSchedulePauseBadge(
+  pausedReason?: DreamSchedulePausedReason | null,
+  consecutiveFailures?: number,
+): SchedulePauseBadgeInfo | null {
+  if (pausedReason === 'upstream_fatal') {
+    return { label: t('organize.popover.schedulePausedUpstream'), tone: 'is-err' }
+  }
+  if (pausedReason === 'backoff') {
+    return {
+      label:
+        consecutiveFailures && consecutiveFailures > 1
+          ? t('organize.popover.scheduleBackoffCount', { count: consecutiveFailures })
+          : t('organize.popover.scheduleBackoff'),
+      tone: 'is-warn',
+    }
   }
   return null
 }

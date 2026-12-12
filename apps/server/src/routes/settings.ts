@@ -24,9 +24,11 @@ import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
 import {
+  clearDreamScheduleFailurePauses,
   loadDreamState,
   loadModelCatalog,
   loadSavedProviderApiKey,
+  resolveCatalogSlot,
   saveModelCatalog,
   shouldAutoEnableDream,
   skipModelOnboarding,
@@ -205,6 +207,24 @@ export function summarizeCatalogChanges(
   }
 }
 
+function didChatSlotConfigChange(
+  previous: StoredModelCatalog,
+  next: StoredModelCatalog,
+  slot: 'organize' | 'fast',
+): boolean {
+  const prev = resolveCatalogSlot(previous, slot)
+  const curr = resolveCatalogSlot(next, slot)
+  if (!curr?.enabled) return false
+  if (!prev || !prev.enabled) return true
+  return (
+    prev.provider.id !== curr.provider.id ||
+    prev.provider.baseUrl !== curr.provider.baseUrl ||
+    prev.model.model !== curr.model.model ||
+    prev.reasoningEffort !== curr.reasoningEffort ||
+    JSON.stringify(prev.provider.apiKey ?? null) !== JSON.stringify(curr.provider.apiKey ?? null)
+  )
+}
+
 export function settingsRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
   const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
@@ -256,6 +276,12 @@ export function settingsRoutes(deps: Deps) {
         }
         hadPreviousChatConfig = saved.hadPreviousChatConfig
         chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
+        if (
+          didChatSlotConfigChange(saved.previous, saved.next, 'organize') ||
+          didChatSlotConfigChange(saved.previous, saved.next, 'fast')
+        ) {
+          await clearDreamScheduleFailurePauses(deps.db)
+        }
       }
 
       if (body.dream !== undefined) {

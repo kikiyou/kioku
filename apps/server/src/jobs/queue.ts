@@ -119,6 +119,7 @@ export interface DreamEnqueueOptions {
   forceRegenerate?: boolean | undefined
   targetCount?: number | undefined
   locale?: Locale | undefined
+  onEnqueued?: ((jobId: string) => Promise<void>) | undefined
 }
 
 export interface DreamEnqueueResult {
@@ -470,35 +471,45 @@ export async function startJobs(options: {
         signature,
       }
 
+      let enqueueResult: DreamEnqueueResult
       if (!handledDreamIds.has(id)) {
         if (!hasActive) {
           activeDream = tracked
           activePendingUntil = Date.now() + DREAM_PENDING_WINDOW_MS
-          return {
+          enqueueResult = {
             started: true,
             status: 'started',
             position: 0,
             jobId: id,
             runId: id,
           }
+        } else {
+          dreamQueue.push(tracked)
+          enqueueResult = {
+            started: true,
+            status: 'queued',
+            position: dreamQueue.length,
+            jobId: id,
+            runId: id,
+          }
         }
-        dreamQueue.push(tracked)
-        return {
+      } else {
+        enqueueResult = {
           started: true,
-          status: 'queued',
-          position: dreamQueue.length,
+          status: hasActive ? 'queued' : 'started',
+          position: hasActive ? Math.max(1, dreamQueue.length) : 0,
           jobId: id,
           runId: id,
         }
       }
-
-      return {
-        started: true,
-        status: hasActive ? 'queued' : 'started',
-        position: hasActive ? Math.max(1, dreamQueue.length) : 0,
-        jobId: id,
-        runId: id,
+      if (opts?.onEnqueued) {
+        try {
+          await opts.onEnqueued(id)
+        } catch (err) {
+          console.error('整理任务入队回调失败', loggableError(err))
+        }
       }
+      return enqueueResult
     })
 
   // 独立周期探测：已有整理任务运行或排队时自动顺延至下一周期，避免定时任务插队或污染等待队列
@@ -637,6 +648,7 @@ export async function startJobs(options: {
           activeDream = next
           activePendingUntil = next ? Date.now() + DREAM_PENDING_WINDOW_MS : 0
           await boss.cancel(DREAM, pending.id).catch(() => undefined)
+          await clearDreamRunRetriedBy(options.db, [pending.id]).catch(() => undefined)
           if (next && !stopController.signal.aborted && dreamWorkerId) {
             boss.notifyWorker(dreamWorkerId)
           }
@@ -909,6 +921,7 @@ export async function startJobs(options: {
               const ids = abortedItems.map((item) => item.id)
               for (const id of ids) trackIdSet(cancelledDreamIds, id)
               await boss.cancel(DREAM, ids).catch(() => undefined)
+              await clearDreamRunRetriedBy(options.db, ids).catch(() => undefined)
               const nowIso = new Date().toISOString()
               const abortText = t(dreamLocale, 'agent.dream.queueAbortedByUpstream', {
                 reason: fatalReason,

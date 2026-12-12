@@ -15,7 +15,7 @@ import { api } from '../api/endpoints'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels } from '../labels'
-import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
+import { modelUsageRoute, settingsRoute } from '../routes'
 import {
   collectNewDreamRuns,
   computeOverallProgress,
@@ -29,9 +29,11 @@ import {
   latestFailedTimestamp,
   mergeTaskHistory,
   parseDismissedIssueKeys,
+  resolveIssueRetryConflict,
   serializeDismissedIssueKeys,
   splitTaskHistory,
   type TaskHistoryItem,
+  type TaskIssueGroup,
 } from '../taskCenter'
 import { formatRelative, formatTime } from '../time'
 import {
@@ -40,14 +42,13 @@ import {
   UI_STORAGE_KEYS,
   writeStoredString,
 } from '../uiState'
+import BackgroundTaskIssuesSection from './BackgroundTaskIssuesSection.vue'
 import ConsequenceModal from './ConsequenceModal.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 
 const RING_SIZE = 18
 const RING_STROKE = 2
 const RING_CIRCUMFERENCE = Math.PI * (RING_SIZE - RING_STROKE)
-const PARTIAL_FAILED_COLLAPSE_THRESHOLD = 5
-const PARTIAL_FAILED_PREVIEW_COUNT = 3
 
 const props = defineProps<{
   dreamState: DreamState | null
@@ -60,7 +61,6 @@ const toast = useToast()
 const queryClient = useQueryClient()
 
 const open = defineModel<boolean>('open', { default: false })
-const expandedFailedKeys = ref<Record<string, boolean>>({})
 const cancellingDream = ref(false)
 const cancellingBackfill = ref(false)
 const startingBackfill = ref(false)
@@ -115,17 +115,21 @@ const ringCount = computed(() => (activeCount.value > 0 ? activeCount.value : qu
 const allHistory = computed(() => mergeTaskHistory(props.dreamState, props.embeddingBackfill))
 const splitHistory = computed(() => splitTaskHistory(allHistory.value, dismissedIssueKeys.value))
 const pinnedIssues = computed(() => splitHistory.value.issues)
+const pinnedIssueGroups = computed(() => splitHistory.value.issueGroups)
 const archivedHistory = computed(() =>
   filterVisibleHistory(splitHistory.value.recent, clearedBefore.value),
 )
 
-const unreadIssues = computed(() =>
-  pinnedIssues.value.filter((item) => isAfterWatermark(item.finishedAt, ackErrorAt.value)),
+const unreadIssueGroups = computed(() =>
+  pinnedIssueGroups.value.filter((group) =>
+    isAfterWatermark(group.latest.finishedAt, ackErrorAt.value),
+  ),
 )
-const unreadFailedCount = computed(() => unreadIssues.value.length)
+const unreadFailedCount = computed(() => unreadIssueGroups.value.length)
 const unreadOnlyPartial = computed(
   () =>
-    unreadIssues.value.length > 0 && unreadIssues.value.every((item) => item.outcome === 'partial'),
+    unreadIssueGroups.value.length > 0 &&
+    unreadIssueGroups.value.every((g) => g.items.every((i) => i.outcome === 'partial')),
 )
 const unreadBadgeText = computed(() =>
   unreadFailedCount.value > 9 ? '9+' : String(unreadFailedCount.value),
@@ -225,41 +229,32 @@ watch(open, (visible) => {
 
 watch(pinnedIssues, () => open.value && acknowledgeErrors())
 
-function persistDismissedKey(key: string) {
-  if (dismissedIssueKeys.value.has(key)) return
+function persistDismissedKeys(keys: readonly string[]) {
+  let changed = false
   const next = new Set(dismissedIssueKeys.value)
-  next.add(key)
+  for (const key of keys) {
+    if (!next.has(key)) {
+      next.add(key)
+      changed = true
+    }
+  }
+  if (!changed) return
   dismissedIssueKeys.value = next
   writeStoredString(UI_STORAGE_KEYS.tasksDismissedIssueIds, serializeDismissedIssueKeys(next))
 }
 
-function dismissIssue(item: TaskHistoryItem) {
-  persistDismissedKey(item.key)
+function dismissIssueGroup(group: TaskIssueGroup) {
+  persistDismissedKeys(group.keys)
   const latestFailure = findLatestInboxFailureRun(props.dreamState)
-  if (item.source === 'dream' && latestFailure && item.id === latestFailure.id) {
+  if (
+    latestFailure &&
+    group.items.some((item) => item.source === 'dream' && item.id === latestFailure.id)
+  ) {
     const prevDismissed = readStoredString(UI_STORAGE_KEYS.inboxFailureDismissedAt)
-    if (!prevDismissed || isAfterWatermark(item.finishedAt, prevDismissed)) {
-      writeStoredString(UI_STORAGE_KEYS.inboxFailureDismissedAt, item.finishedAt)
+    if (!prevDismissed || isAfterWatermark(group.latest.finishedAt, prevDismissed)) {
+      writeStoredString(UI_STORAGE_KEYS.inboxFailureDismissedAt, group.latest.finishedAt)
     }
   }
-}
-
-function visibleFailedItems(item: TaskHistoryItem) {
-  const list = item.failedItems ?? []
-  if (list.length <= PARTIAL_FAILED_COLLAPSE_THRESHOLD || expandedFailedKeys.value[item.key]) {
-    return list
-  }
-  return list.slice(0, PARTIAL_FAILED_PREVIEW_COUNT)
-}
-
-function hiddenFailedCount(item: TaskHistoryItem): number {
-  const total = item.failedItems?.length ?? 0
-  if (total <= PARTIAL_FAILED_COLLAPSE_THRESHOLD || expandedFailedKeys.value[item.key]) return 0
-  return total - PARTIAL_FAILED_PREVIEW_COUNT
-}
-
-function toggleFailedItemsExpand(key: string) {
-  expandedFailedKeys.value = { ...expandedFailedKeys.value, [key]: !expandedFailedKeys.value[key] }
 }
 
 function clearHistory() {
@@ -282,18 +277,10 @@ const outcomeTagText = (item: TaskHistoryItem) => dreamOutcomeLabels[item.outcom
 
 const isBackfillBusy = (item: TaskHistoryItem) =>
   item.source === 'backfill' && (backfillRunning.value || startingBackfill.value)
-const isRetryButtonDisabled = (item: TaskHistoryItem) =>
-  Boolean(retryingKey.value && retryingKey.value !== item.key) || isBackfillBusy(item)
 const isRerunButtonDisabled = (item: TaskHistoryItem) =>
-  Boolean(retryingKey.value) || isBackfillBusy(item)
-
-function retryButtonLabel(item: TaskHistoryItem): string {
-  if (item.source === 'backfill' && backfillRunning.value) return tt('backfillRunningBtn')
-  if (item.source === 'dream' && item.outcome === 'partial' && item.failedItems?.length) {
-    return t('organize.actions.retryFailedCount', { count: item.failedItems.length })
-  }
-  return tt('retryNow')
-}
+  Boolean(retryingKey.value) ||
+  isBackfillBusy(item) ||
+  resolveIssueRetryConflict(props.dreamState, item, 'full') !== null
 
 function makeOrganizeToastActions() {
   if (route.name === 'organize') return undefined
@@ -575,14 +562,19 @@ async function cancelBackfill() {
   }
 }
 
-async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | 'full') {
+async function retryHistoryItem(
+  item: TaskHistoryItem,
+  scope?: 'failed_only' | 'full',
+  dismissKeysOnBackfillStart?: readonly string[],
+) {
   if (retryingKey.value) return
   retryingKey.value = item.key
   try {
     if (item.source === 'backfill') {
       const started = await startBackfill()
-      if (started && isActiveTaskIssue(item, dismissedIssueKeys.value))
-        persistDismissedKey(item.key)
+      if (started && isActiveTaskIssue(item, dismissedIssueKeys.value)) {
+        persistDismissedKeys(dismissKeysOnBackfillStart ?? [item.key])
+      }
       return
     }
     const targetScope =
@@ -613,6 +605,10 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   } finally {
     retryingKey.value = null
   }
+}
+
+function retryIssueGroup(group: TaskIssueGroup) {
+  void retryHistoryItem(group.latest, undefined, group.keys)
 }
 </script>
 
@@ -693,119 +689,17 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 
     <template #body>
       <div class="drawer-shell tabular-nums">
-        <!-- 异常任务置顶区块，无未处理异常时整块隐藏 -->
-        <section
-          v-if="pinnedIssues.length > 0"
-          class="k-drawer-section"
-          :aria-label="tt('issuesSectionAria')"
-        >
-          <div class="section-head">
-            <h3 class="section-title is-error">
-              {{ tt('issuesHeading', { count: pinnedIssues.length }) }}
-            </h3>
-          </div>
-
-          <div class="issue-list">
-            <article
-              v-for="item in pinnedIssues"
-              :key="item.key"
-              class="issue-item"
-              :class="{ 'is-partial': item.outcome === 'partial' }"
-            >
-              <div class="issue-top flex min-w-0 items-center justify-between gap-2">
-                <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span
-                    class="k-truncate text-[13px] font-semibold text-highlighted"
-                    :title="item.title"
-                  >
-                    {{ item.title }}
-                  </span>
-                  <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
-                    {{ outcomeTagText(item) }}
-                  </span>
-                </span>
-                <time
-                  class="item-time"
-                  :datetime="item.finishedAt"
-                  :title="formatTime(item.finishedAt)"
-                >
-                  {{ formatRelative(item.finishedAt) }}
-                </time>
-              </div>
-
-              <p class="issue-reason" :class="{ 'is-error': item.outcome === 'failed' }">
-                {{ item.errorDetail || item.summary }}
-              </p>
-
-              <div v-if="item.outcome === 'partial' && item.failedItems?.length" class="issue-ids">
-                <div v-for="fi in visibleFailedItems(item)" :key="fi.shortId" class="issue-id-line">
-                  <RouterLink
-                    :to="entryRoute(fi.shortId)"
-                    class="issue-id-link"
-                    :title="
-                      fi.title
-                        ? t('organize.common.titleWithId', { title: fi.title, shortId: fi.shortId })
-                        : fi.shortId
-                    "
-                    @click="open = false"
-                  >
-                    {{ fi.shortId }}
-                  </RouterLink>
-                  <span class="issue-id-reason">{{ fi.reason }}</span>
-                </div>
-
-                <UButton
-                  v-if="item.failedItems.length > PARTIAL_FAILED_COLLAPSE_THRESHOLD"
-                  size="xs"
-                  color="neutral"
-                  variant="link"
-                  class="self-start p-0"
-                  @click="toggleFailedItemsExpand(item.key)"
-                >
-                  {{
-                    hiddenFailedCount(item) > 0
-                      ? tt('expandRemainingFailed', { count: hiddenFailedCount(item) })
-                      : tt('collapseDetails')
-                  }}
-                </UButton>
-              </div>
-
-              <div class="issue-actions">
-                <UButton
-                  size="xs"
-                  color="primary"
-                  variant="outline"
-                  :icon="icons.refresh"
-                  :loading="retryingKey === item.key"
-                  :disabled="isRetryButtonDisabled(item)"
-                  @click="retryHistoryItem(item)"
-                >
-                  {{ retryButtonLabel(item) }}
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.barChart"
-                  :to="taskUsageRoute(item)"
-                  @click="open = false"
-                >
-                  {{ t('organize.popover.usageLink') }}
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.cancel"
-                  :disabled="retryingKey === item.key"
-                  @click="dismissIssue(item)"
-                >
-                  {{ tt('dismiss') }}
-                </UButton>
-              </div>
-            </article>
-          </div>
-        </section>
+        <!-- 异常任务置顶区块，按同类签名聚合，无未处理异常时整块隐藏 -->
+        <BackgroundTaskIssuesSection
+          :groups="pinnedIssueGroups"
+          :dream-state="dreamState"
+          :retrying-key="retryingKey"
+          :backfill-running="backfillRunning"
+          :starting-backfill="startingBackfill"
+          @retry="retryIssueGroup"
+          @dismiss="dismissIssueGroup"
+          @navigate="open = false"
+        />
 
         <!-- 记忆整理顺序队列区块 -->
         <section class="k-drawer-section" :aria-label="tt('memoryOrganize')">
@@ -1072,6 +966,9 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   <span v-if="item.retriedByRunId" class="k-tag is-neutral shrink-0">
                     {{ tt('retriedTag') }}
                   </span>
+                  <span v-else-if="item.supersededByRunId" class="k-tag is-neutral shrink-0">
+                    {{ tt('recoveredTag') }}
+                  </span>
                 </span>
                 <time
                   class="item-time"
@@ -1279,73 +1176,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-muted);
 }
 
-/* 异常任务卡片 */
-.issue-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.issue-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-left: 2px solid var(--ui-error);
-  background: var(--ui-bg-bright);
-}
-.issue-item.is-partial {
-  border-left-color: var(--ui-warning);
-}
-.issue-reason {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-  overflow-wrap: anywhere;
-}
-.issue-reason.is-error {
-  color: var(--ui-error);
-}
-.issue-ids {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--ui-warning) 35%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-warning) 7%, var(--ui-bg-bright));
-  font-size: 12px;
-}
-.issue-id-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.issue-id-link {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.issue-id-link:hover {
-  color: var(--ui-error);
-}
-.issue-id-reason {
-  min-width: 0;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
-}
-.issue-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-top: 2px;
-}
-
 .item-time {
   flex: none;
   font-size: 12px;
@@ -1522,10 +1352,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 
 @media (pointer: coarse) {
-  .issue-id-line {
-    align-items: center;
-  }
-  .issue-id-link,
   .vec-settings-link,
   .archived-link {
     display: inline-flex;

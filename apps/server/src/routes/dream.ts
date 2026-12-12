@@ -9,6 +9,7 @@ import {
   ErrorResponse,
   formatFirstIssue,
   InboxResponse,
+  normalizeDreamRunParams,
   normalizeShortId,
   RemoveQueuedDreamResponse,
   ReorganizeSuggestionsRequest,
@@ -409,9 +410,22 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         )
       }
 
-      const result = await deps.jobs.enqueueDream({ ...retrySpec.options, locale })
-      if (result.started && result.jobId) {
-        await markDreamRunRetried(deps.db, targetRun.id, result.jobId)
+      const retryParams = normalizeDreamRunParams(retrySpec.options)
+      const coverTask = {
+        mode: retrySpec.options.mode,
+        ...(retryParams ? { params: retryParams } : {}),
+      }
+      let markedRetried = false
+      const result = await deps.jobs.enqueueDream({
+        ...retrySpec.options,
+        locale,
+        onEnqueued: async (jobId) => {
+          markedRetried = true
+          await markDreamRunRetried(deps.db, targetRun.id, jobId, coverTask)
+        },
+      })
+      if (result.started && result.jobId && !markedRetried) {
+        await markDreamRunRetried(deps.db, targetRun.id, result.jobId, coverTask)
       }
       return c.json(result, 200)
     })

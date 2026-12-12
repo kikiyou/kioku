@@ -927,7 +927,7 @@ describe.skipIf(!testDatabaseUrl)('待确认建议重新整理与显式 forceReg
 
   it('重新整理物理 DELETE 提炼建议后，跨会话重复偏好拾遗（Task E）不会被误抑制', async () => {
     const { masterKey, entrySvc } = await setupEnv(true, true)
-    const tBase = new Date('2026-11-28T08:00:00Z')
+    const tBase = new Date(Date.now() - 3 * 24 * 3_600_000)
     const epA = await entrySvc.writeEpisode({
       title: '偏好会话一',
       content: '对话中强调输出保持简洁中文。',

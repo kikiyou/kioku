@@ -217,6 +217,93 @@ export function dreamTaskSignature(input: {
   return `${mode}|scope=${scope}|limit=${limit}|all=${all ? '1' : '0'}|pin=${pinnedFirst ? '1' : '0'}|force=${force ? '1' : '0'}|ids=${ids.join(',')}`
 }
 
+export function dreamTaskDedupeKey(input: {
+  mode?: DreamMode | undefined
+  scope?: DreamScope | undefined
+  limit?: number | undefined
+  all?: boolean | undefined
+  pinnedFirst?: boolean | undefined
+  targetShortIds?: readonly string[] | undefined
+}): string {
+  return dreamTaskSignature({ ...input, forceRegenerate: false })
+}
+
+export interface DreamTaskCoverageDescriptor {
+  mode?: DreamMode | undefined
+  params?: DreamRunParams | undefined
+  outcome?: DreamOutcome | undefined
+  abortedReason?: string | null | undefined
+  failedItems?: readonly Pick<DreamFailedItem, 'shortId'>[] | undefined
+}
+
+function normalizeDreamMode(mode?: DreamMode): DreamMode {
+  return mode === 'tidy' || mode === 'cross_memory' ? mode : 'standard'
+}
+
+function normalizeShortIdList(ids?: readonly string[]): string[] {
+  if (!ids?.length) return []
+  return [...new Set(ids.map(normalizeShortId))].sort()
+}
+
+// 判断 cover（较新或待执行任务）是否覆盖 target（较早异常记录）的范围，用于同组重试关联与自动结案
+export function doesDreamTaskCover(
+  cover: DreamTaskCoverageDescriptor,
+  target: DreamTaskCoverageDescriptor,
+): boolean {
+  const mode = normalizeDreamMode(cover.mode)
+  if (mode !== normalizeDreamMode(target.mode)) return false
+  if (target.params?.forceRegenerate && !cover.params?.forceRegenerate) return false
+
+  const coverIds = normalizeShortIdList(cover.params?.targetShortIds)
+  const targetIds = normalizeShortIdList(target.params?.targetShortIds)
+
+  if (coverIds.length > 0) {
+    const coverSet = new Set(coverIds)
+    if (targetIds.length > 0) {
+      return targetIds.every((id) => coverSet.has(id))
+    }
+    if (
+      target.outcome === 'partial' &&
+      !target.abortedReason &&
+      target.failedItems &&
+      target.failedItems.length > 0
+    ) {
+      return target.failedItems.every((item) => coverSet.has(normalizeShortId(item.shortId)))
+    }
+    return false
+  }
+
+  if (targetIds.length > 0) {
+    if (mode === 'cross_memory') {
+      return (cover.params?.scope ?? 'full_corpus') === 'full_corpus'
+    }
+    return cover.params?.all === true
+  }
+
+  if (
+    dreamTaskDedupeKey({ mode, ...cover.params }) === dreamTaskDedupeKey({ mode, ...target.params })
+  ) {
+    return true
+  }
+
+  if (mode === 'standard') {
+    return cover.params?.all === true
+  }
+
+  if (mode === 'cross_memory') {
+    return (cover.params?.scope ?? 'full_corpus') === 'full_corpus'
+  }
+
+  if (cover.params?.all === true) return true
+  if (target.params?.all === true) return false
+  const coverPin = cover.params?.pinnedFirst !== false
+  const targetPin = target.params?.pinnedFirst !== false
+  if (coverPin !== targetPin) return false
+  const coverLimit = cover.params?.limit ?? 10
+  const targetLimit = target.params?.limit ?? 10
+  return coverLimit >= targetLimit
+}
+
 export const DreamRunSummary = z.object({
   id: z.string(),
   trigger: DreamTrigger,
@@ -256,11 +343,17 @@ export const DREAM_CATCHUP_PAUSED_REASONS = ['failed', 'limit_24h', 'cooldown'] 
 export const DreamCatchupPausedReason = z.enum(DREAM_CATCHUP_PAUSED_REASONS)
 export type DreamCatchupPausedReason = z.infer<typeof DreamCatchupPausedReason>
 
+export const DREAM_SCHEDULE_PAUSED_REASONS = ['upstream_fatal', 'backoff'] as const
+export const DreamSchedulePausedReason = z.enum(DREAM_SCHEDULE_PAUSED_REASONS)
+export type DreamSchedulePausedReason = z.infer<typeof DreamSchedulePausedReason>
+
 export const DreamModeScheduleState = z.object({
   enabled: z.boolean(),
   intervalHours: z.number().int(),
   lastRunAt: z.string().nullable(),
   nextRunAt: z.string().nullable(),
+  consecutiveFailures: z.number().int().min(0).optional(),
+  pausedReason: DreamSchedulePausedReason.nullable().optional(),
   catchupActive: z.boolean().optional(),
   catchupPausedReason: DreamCatchupPausedReason.nullable().optional(),
 })
