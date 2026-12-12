@@ -206,6 +206,14 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
       groups: [[{ key: 'displayName', label: '显示名', value: 'LM' }]],
     })
     expect(widePropHtml).toContain('stack-wide')
+    expect(widePropHtml).not.toContain('is-align-center')
+
+    const centeredPropHtml = await renderSsr(PropertyList, {
+      density: 'compact',
+      align: 'center',
+      groups: [[{ key: 'displayName', label: '显示名', value: 'LM' }]],
+    })
+    expect(centeredPropHtml).toContain('is-align-center')
 
     const strikeTopicsHtml = await renderSsr(TopicTagList, {
       topics: ['legacy-tag'],

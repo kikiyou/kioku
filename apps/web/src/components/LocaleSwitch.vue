@@ -8,14 +8,12 @@ import { icons } from '../icons'
 export const LOCALE_PREFERENCE_OPTIONS: readonly {
   value: LocalePreference
   label: string
-  icon?: string
 }[] = [
   {
     value: 'system',
     get label() {
       return t('locale.followSystem')
     },
-    icon: icons.globe,
   },
   { value: 'zh-CN', label: LOCALE_NATIVE_NAMES['zh-CN'] },
   { value: 'zh-TW', label: LOCALE_NATIVE_NAMES['zh-TW'] },
@@ -29,7 +27,6 @@ export function buildLocaleMenuItems(
   return LOCALE_PREFERENCE_OPTIONS.map((option): DropdownMenuItem => ({
     type: 'checkbox',
     label: option.label,
-    ...(option.icon ? { icon: option.icon } : {}),
     checked: current === option.value,
     onSelect: () => onSelect(option.value),
   }))

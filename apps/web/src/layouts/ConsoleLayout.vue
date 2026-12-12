@@ -2,34 +2,57 @@
 import { parseVersionDisplay, type LocalePreference, type VersionDisplay } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
-import { buildLocaleMenuItems } from '../components/LocaleSwitch.vue'
+import { buildLocaleMenuItems, LOCALE_PREFERENCE_OPTIONS } from '../components/LocaleSwitch.vue'
 import { COLOR_PREFERENCES, type ColorPreference } from '../composables/useColorPreference'
 import { localePreference, setLocalePreference, t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
+import { resolveVersionSummary, type VersionSummary } from '../versionMeta'
+
+export type UserMenuPrefItem = Omit<DropdownMenuItem, 'slot' | 'children'> & {
+  slot: 'pref'
+  currentValue: string
+  children: DropdownMenuItem[][]
+}
+
+export type UserMenuVersionItem = Omit<DropdownMenuItem, 'slot' | 'children'> & {
+  slot: 'version'
+  currentValue?: undefined
+  children?: undefined
+  summary: VersionSummary
+  fullVersion: string
+}
+
+export type UserMenuItem =
+  | (Omit<DropdownMenuItem, 'slot' | 'children'> & {
+      slot?: undefined
+      currentValue?: undefined
+      children?: DropdownMenuItem[][]
+    })
+  | UserMenuPrefItem
+  | UserMenuVersionItem
 
 export function formatMenuVersionLabel(version: VersionDisplay): string {
-  const suffix =
-    version.nonReleaseTag && version.primary.toLowerCase() !== version.nonReleaseTag
-      ? ` · ${version.nonReleaseTag}`
-      : ''
-  return version.primary ? `Kioku ${version.primary}${suffix}` : 'Kioku'
+  return resolveVersionSummary(version).menuText
 }
 
 export function buildUserMenuGroups(options: {
-  displayName: string
-  username?: string | undefined
   currentTheme: string
   onSelectTheme: (value: ColorPreference) => void
   currentLocale?: LocalePreference
   onSelectLocale?: (value: LocalePreference) => void
   onLogout: () => void
   version?: VersionDisplay | null | undefined
-}): DropdownMenuItem[][] {
+}): UserMenuItem[][] {
   const currentLocale = options.currentLocale ?? localePreference.value
   const onSelectLocale = options.onSelectLocale ?? setLocalePreference
-  const groups: DropdownMenuItem[][] = [
-    [{ type: 'label', label: options.displayName, description: options.username }],
+  const currentThemeOpt =
+    COLOR_PREFERENCES.find((o) => o.value === options.currentTheme) ?? COLOR_PREFERENCES[0]!
+  const currentLocaleOpt =
+    LOCALE_PREFERENCE_OPTIONS.find((o) => o.value === currentLocale) ??
+    LOCALE_PREFERENCE_OPTIONS[0]!
+
+  const groups: UserMenuItem[][] = [
     [
       {
         label: t('layout.accountAndDevices'),
@@ -38,30 +61,50 @@ export function buildUserMenuGroups(options: {
       },
     ],
     [
-      { type: 'label', label: t('theme.label') },
-      ...COLOR_PREFERENCES.map((option): DropdownMenuItem => ({
-        type: 'checkbox',
-        label: option.label,
-        icon: option.icon,
-        checked: options.currentTheme === option.value,
-        onSelect: () => options.onSelectTheme(option.value),
-      })),
-    ],
-    [
-      { type: 'label', label: t('locale.label') },
-      ...buildLocaleMenuItems(currentLocale, onSelectLocale),
+      {
+        label: t('theme.label'),
+        icon: currentThemeOpt.icon,
+        slot: 'pref' as const,
+        currentValue: currentThemeOpt.label,
+        ui: { content: 'min-w-40 max-w-56' },
+        children: [
+          COLOR_PREFERENCES.map((option): DropdownMenuItem => ({
+            type: 'checkbox',
+            label: option.label,
+            icon: option.icon,
+            checked: options.currentTheme === option.value,
+            onSelect: () => options.onSelectTheme(option.value),
+          })),
+        ],
+      },
+      {
+        label: t('locale.label'),
+        icon: icons.globe,
+        slot: 'pref' as const,
+        currentValue: currentLocaleOpt.label,
+        ui: { content: 'min-w-40 max-w-56' },
+        children: [buildLocaleMenuItems(currentLocale, onSelectLocale)],
+      },
     ],
     [{ label: t('layout.logout'), icon: icons.logout, onSelect: options.onLogout }],
   ]
+
   if (options.version?.primary) {
+    const summary = resolveVersionSummary(options.version)
     groups.push([
       {
-        label: formatMenuVersionLabel(options.version),
-        icon: icons.info,
+        label: `${t('settings.about.title')} · ${summary.menuText}`,
         to: settingsRoute('about'),
+        slot: 'version' as const,
+        summary,
+        fullVersion: options.version.fullVersion || summary.menuText,
+        ui: {
+          item: 'user-menu-version -m-1 w-[calc(100%+8px)] justify-between px-3 py-2 text-xs/5 text-muted before:inset-0 before:bg-muted data-highlighted:text-highlighted data-highlighted:before:bg-elevated',
+        },
       },
     ])
   }
+
   return groups
 }
 </script>
@@ -77,7 +120,6 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import BackgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue'
 import KiokuMark from '../components/KiokuMark.vue'
-import { LOCALE_PREFERENCE_OPTIONS } from '../components/LocaleSwitch.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import {
   cancelUnsavedConfirm,
@@ -158,6 +200,7 @@ watch(
     if (m === null) {
       quickCaptureOpen.value = false
       backgroundTasksOpen.value = false
+      userMenuOpen.value = false
       cancelUnsavedConfirm()
       if (!loggingOut) {
         hasUnsavedChanges.value = false
@@ -168,10 +211,12 @@ watch(
 )
 
 const navOpen = ref(false)
+const userMenuOpen = ref(false)
 watch(
   () => route.fullPath,
   () => {
     navOpen.value = false
+    userMenuOpen.value = false
     quickCaptureOpen.value = false
   },
 )
@@ -179,19 +224,23 @@ watch(
 const narrowScreen = window.matchMedia('(max-width: 899.98px)')
 const compactHeaderMedia = window.matchMedia('(max-width: 479.98px)')
 const isCompactHeader = ref(compactHeaderMedia.matches)
-function closeNavOnWideScreen(event: MediaQueryListEvent) {
-  if (!event.matches) navOpen.value = false
+function syncResponsiveMenus(event: MediaQueryListEvent) {
+  if (event.matches) {
+    userMenuOpen.value = false
+  } else {
+    navOpen.value = false
+  }
 }
 function syncCompactHeader(event: MediaQueryListEvent) {
   isCompactHeader.value = event.matches
 }
 onMounted(() => {
-  narrowScreen.addEventListener('change', closeNavOnWideScreen)
+  narrowScreen.addEventListener('change', syncResponsiveMenus)
   compactHeaderMedia.addEventListener('change', syncCompactHeader)
   window.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
-  narrowScreen.removeEventListener('change', closeNavOnWideScreen)
+  narrowScreen.removeEventListener('change', syncResponsiveMenus)
   compactHeaderMedia.removeEventListener('change', syncCompactHeader)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
@@ -285,11 +334,12 @@ const versionDisplay = computed(() => {
   const raw = me.data.value?.version?.trim()
   return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
 })
+const versionSummary = computed(() =>
+  versionDisplay.value?.primary ? resolveVersionSummary(versionDisplay.value) : null,
+)
 
-const userMenu = computed<DropdownMenuItem[][]>(() =>
+const userMenu = computed<UserMenuItem[][]>(() =>
   buildUserMenuGroups({
-    displayName: displayName.value,
-    username: me.data.value?.username,
     currentTheme: colorPreference.current(),
     onSelectTheme: (value) => colorPreference.set(value),
     currentLocale: localePreference.value,
@@ -304,8 +354,9 @@ async function logout() {
   if (logoutPending) return
   logoutPending = true
   try {
-    if (navOpen.value) {
+    if (navOpen.value || userMenuOpen.value) {
       navOpen.value = false
+      userMenuOpen.value = false
       await nextTick()
     }
     const prevUnsaved = snapshotUnsavedSources()
@@ -430,9 +481,10 @@ provide(OPEN_BACKGROUND_TASKS, () => {
           </UDashboardSearchButton>
           <div class="desktop-account min-w-0 items-center">
             <UDropdownMenu
+              v-model:open="userMenuOpen"
               :items="userMenu"
               :content="{ align: 'end' }"
-              :ui="{ content: 'min-w-56 max-w-80' }"
+              :ui="{ content: 'min-w-60 max-w-80' }"
             >
               <UButton
                 ref="accountButton"
@@ -446,6 +498,53 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                 class="account-trigger min-w-0"
                 :aria-label="t('layout.accountMenuAria')"
               />
+              <template #content-top="{ sub }">
+                <div v-if="!sub" class="border-b border-default px-3 py-2.5">
+                  <p
+                    class="k-truncate text-sm/5 font-semibold text-highlighted"
+                    :title="displayName"
+                  >
+                    {{ displayName }}
+                  </p>
+                  <p
+                    v-if="me.data.value?.username"
+                    class="k-truncate font-mono text-xs/4 text-muted"
+                    :title="me.data.value.username"
+                  >
+                    {{ me.data.value.username }}
+                  </p>
+                </div>
+              </template>
+              <template #pref-trailing="{ item }">
+                <span v-if="item.currentValue" class="whitespace-nowrap text-xs text-muted">
+                  {{ item.currentValue }}
+                </span>
+                <UIcon
+                  :name="icons.chevronRight"
+                  class="k-icon-14 k-icon-muted shrink-0"
+                  aria-hidden="true"
+                />
+              </template>
+              <template #version="{ item }">
+                <span class="flex min-w-0 flex-1 items-center gap-1.5" :title="item.fullVersion">
+                  <span class="shrink-0">Kioku</span>
+                  <code v-if="item.summary.identifier" class="version-id k-truncate font-mono">{{
+                    item.summary.identifier
+                  }}</code>
+                  <span
+                    v-if="item.summary.tag"
+                    class="k-tag version-pill font-mono"
+                    :class="item.summary.tagTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                  >
+                    <span>{{ item.summary.tag }}</span>
+                  </span>
+                </span>
+                <UIcon
+                  :name="icons.chevronRight"
+                  class="k-icon-14 version-chevron shrink-0"
+                  aria-hidden="true"
+                />
+              </template>
             </UDropdownMenu>
           </div>
 
@@ -510,7 +609,6 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                     <UButton
                       v-for="option in LOCALE_PREFERENCE_OPTIONS"
                       :key="option.value"
-                      :icon="option.icon"
                       :label="option.label"
                       :variant="localePreference === option.value ? 'solid' : 'subtle'"
                       :color="localePreference === option.value ? 'primary' : 'neutral'"
@@ -559,26 +657,32 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                       <span>{{ t('layout.logout') }}</span>
                     </button>
                   </div>
-                  <div v-if="versionDisplay?.primary" class="mt-1 border-t border-default pt-1">
+                  <div v-if="versionSummary" class="mt-1 border-t border-default pt-1">
                     <RouterLink
                       :to="settingsRoute('about')"
-                      :title="versionDisplay.fullVersion"
+                      :title="versionDisplay?.fullVersion || versionSummary.menuText"
+                      :aria-label="`${t('settings.about.title')} · ${versionSummary.menuText}`"
                       class="drawer-version-link flex w-full items-center justify-between gap-2 text-left text-xs/5 transition-colors"
                       @click="navOpen = false"
                     >
-                      <span class="flex min-w-0 items-center gap-2">
-                        <UIcon
-                          :name="icons.info"
-                          class="k-icon-14 k-icon-muted"
-                          aria-hidden="true"
-                        />
-                        <span class="k-truncate font-mono">{{
-                          formatMenuVersionLabel(versionDisplay)
-                        }}</span>
+                      <span class="flex min-w-0 items-center gap-1.5">
+                        <span class="shrink-0">Kioku</span>
+                        <code
+                          v-if="versionSummary.identifier"
+                          class="version-id k-truncate font-mono"
+                          >{{ versionSummary.identifier }}</code
+                        >
+                        <span
+                          v-if="versionSummary.tag"
+                          class="k-tag version-pill font-mono"
+                          :class="versionSummary.tagTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                        >
+                          <span>{{ versionSummary.tag }}</span>
+                        </span>
                       </span>
                       <UIcon
                         :name="icons.chevronRight"
-                        class="k-icon-14 k-icon-muted shrink-0"
+                        class="k-icon-14 version-chevron shrink-0"
                         aria-hidden="true"
                       />
                     </RouterLink>
@@ -639,7 +743,7 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   }
 }
 .console-brand-group {
-  gap: 8px;
+  gap: 12px;
 }
 .brand-env-tag {
   flex: none;
@@ -736,6 +840,26 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
+.version-id {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ui-text-toned);
+}
+.version-pill {
+  flex: none;
+  min-height: 19px;
+  padding: 0 5px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.version-chevron {
+  color: var(--ui-text-dimmed);
+}
+.drawer-version-link:hover :is(.version-id, .version-chevron),
+:deep(.user-menu-version[data-highlighted]) :is(.version-id, .version-chevron),
+:deep(.user-menu-version:hover) :is(.version-id, .version-chevron) {
+  color: var(--ui-text-highlighted);
+}
 @media (max-width: 1120px) {
   .console-header-inner {
     gap: 12px;
@@ -782,7 +906,10 @@ provide(OPEN_BACKGROUND_TASKS, () => {
     padding-inline: 8px;
   }
   .console-brand-group {
-    gap: 5px;
+    gap: 8px;
+  }
+  .brand-env-tag {
+    padding-inline: 5px;
   }
   .console-brand :deep(svg) {
     width: auto;
@@ -794,6 +921,28 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   .header-actions > :deep(button:not(.task-trigger)) {
     gap: 3px;
     padding-inline: 6px;
+  }
+}
+@media (max-width: 379.98px) {
+  .console-header-inner {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .console-brand-group {
+    gap: 6px;
+  }
+  .brand-env-tag {
+    padding-inline: 4px;
+  }
+  .console-brand :deep(svg) {
+    height: 22px;
+  }
+  .header-actions {
+    gap: 3px;
+  }
+  .header-actions > :deep(button:not(.task-trigger)) {
+    padding-inline: 5px;
+    font-size: 12px;
   }
 }
 </style>

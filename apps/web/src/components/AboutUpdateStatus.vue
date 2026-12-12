@@ -153,12 +153,14 @@ function edgeAheadText(count: number): string {
         </template>
 
         <template v-else-if="result.status === 'up_to_date'">
-          <span class="k-tag is-ok">
+          <span class="update-status-ok">
+            <UIcon
+              :name="icons.checkCircle"
+              class="k-icon-14 update-status-ok-icon"
+              aria-hidden="true"
+            />
             <span>{{ t('settings.about.upToDate') }}</span>
           </span>
-          <code v-if="edgeShortCommit" class="update-mono-muted font-mono">
-            edge · {{ edgeShortCommit }}
-          </code>
         </template>
 
         <template v-else>
@@ -202,12 +204,14 @@ function edgeAheadText(count: number): string {
         </template>
 
         <template v-else-if="result.status === 'up_to_date'">
-          <span class="k-tag is-ok">
+          <span class="update-status-ok">
+            <UIcon
+              :name="icons.checkCircle"
+              class="k-icon-14 update-status-ok-icon"
+              aria-hidden="true"
+            />
             <span>{{ t('settings.about.upToDate') }}</span>
           </span>
-          <code v-if="result.latestVersion" class="update-mono-muted font-mono">
-            {{ result.latestVersion }}
-          </code>
         </template>
 
         <template v-else>
@@ -252,15 +256,30 @@ function edgeAheadText(count: number): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 4px 8px;
   min-width: 0;
+  min-height: 22px;
+}
+.update-status-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ui-text-toned);
+  white-space: nowrap;
+}
+.update-status-ok-icon {
+  color: var(--ui-success);
 }
 .update-muted {
   font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-muted);
 }
 .update-mono-muted {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-muted);
   overflow-wrap: anywhere;
 }
@@ -269,6 +288,7 @@ function edgeAheadText(count: number): string {
   align-items: center;
   gap: 4px;
   font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-toned);
   text-decoration: underline;
   text-decoration-color: var(--ui-border-accented);

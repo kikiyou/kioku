@@ -376,7 +376,7 @@ export const theme = {
   dropdownMenu: {
     slots: {
       content: `w-auto ${popupMaxWidth} ring-rule`,
-      item: popupItem,
+      item: `${popupItem} items-center`,
       label: `font-medium text-muted ${popupItemText}`,
       itemLabel: popupItemText,
       itemDescription: popupItemText,

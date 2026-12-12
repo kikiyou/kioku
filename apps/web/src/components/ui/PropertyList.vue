@@ -17,12 +17,14 @@ withDefaults(
     divided?: boolean
     labelWidth?: string
     stack?: 'auto' | 'wide' | 'never'
+    align?: 'baseline' | 'center'
   }>(),
   {
     density: 'default',
     divided: true,
     labelWidth: undefined,
     stack: 'auto',
+    align: 'baseline',
   },
 )
 </script>
@@ -31,7 +33,11 @@ withDefaults(
   <div class="prop-list-wrap">
     <dl
       class="prop-list"
-      :class="[`is-${density}`, `stack-${stack}`, { 'is-divided': divided }]"
+      :class="[
+        `is-${density}`,
+        `stack-${stack}`,
+        { 'is-divided': divided, 'is-align-center': align === 'center' },
+      ]"
       :style="labelWidth ? { '--prop-label-width': labelWidth } : undefined"
     >
       <div v-for="(group, index) in groups" :key="index" class="prop-group">
@@ -133,6 +139,20 @@ withDefaults(
 :where(.prop-list.is-compact) .prop-dd {
   padding: 3px 0;
   line-height: 1.55;
+}
+
+.prop-list.is-align-center .prop-group {
+  align-items: center;
+}
+
+.prop-list.is-align-center .prop-dt {
+  align-items: center;
+  line-height: 22px;
+}
+
+.prop-list.is-align-center .prop-dd {
+  min-height: 22px;
+  line-height: 22px;
 }
 
 .prop-row.is-stacked .prop-dt {

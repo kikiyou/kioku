@@ -21,7 +21,7 @@ import {
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 import { ApiError, readFailure } from '../api/client'
 import { api } from '../api/endpoints'
@@ -30,6 +30,7 @@ import { useSession } from '../composables/useSession'
 import { useI18n } from '../i18n'
 import { icons } from '../icons'
 import { formatRelative, formatTime } from '../time'
+import { resolveVersionSummary } from '../versionMeta'
 import AboutUpdateStatus from './AboutUpdateStatus.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import PropertyList, { type Property } from './ui/PropertyList.vue'
@@ -68,6 +69,10 @@ const versionDisplay = computed(() => {
   return raw ? parseVersionDisplay(raw, buildSource.value?.commit) : null
 })
 
+const versionSummary = computed(() =>
+  versionDisplay.value?.primary ? resolveVersionSummary(versionDisplay.value) : null,
+)
+
 const aboutVersionBadge = computed<{ text: string; tone: 'warn' | 'neutral' } | null>(() => {
   const d = versionDisplay.value
   if (!d || !d.nonReleaseTag) return null
@@ -77,7 +82,6 @@ const aboutVersionBadge = computed<{ text: string; tone: 'warn' | 'neutral' } | 
       tone: d.nonReleaseTag === 'dirty' ? 'warn' : 'neutral',
     }
   }
-  if (d.primary.toLowerCase() === d.nonReleaseTag) return null
   return {
     text: d.nonReleaseTag,
     tone: d.nonReleaseTag === 'dirty' ? 'warn' : 'neutral',
@@ -129,6 +133,23 @@ const updateChannel = computed(
 )
 const isDevChannel = computed(() => updateChannel.value === 'dev')
 const autoCheckEnabled = computed(() => systemInfo.value?.updateCheck.autoCheckEnabled ?? true)
+const autoCheckDisabled = computed(() => savingAutoCheck.value || !systemInfo.value)
+const autoCheckId = useId()
+const isInlineUpToDate = computed(
+  () =>
+    !checkingUpdate.value &&
+    Boolean(versionDisplay.value && versionSummary.value) &&
+    updateResult.value?.channel !== 'dev' &&
+    updateResult.value?.status === 'up_to_date',
+)
+const updateCheckedAtRelative = computed(() => {
+  const iso = updateResult.value?.checkedAt
+  if (!iso || Number.isNaN(Date.parse(iso))) return null
+  return formatRelative(iso)
+})
+const propertyLabelWidth = computed(() =>
+  locale.value === 'en' ? 'minmax(9.25rem, max-content)' : 'minmax(7.5rem, max-content)',
+)
 
 async function runUpdateCheck(force: boolean) {
   if (checkingUpdate.value) return
@@ -236,16 +257,17 @@ function formatUptime(seconds: number): string {
   return t('settings.about.uptimeMinutes', { minutes })
 }
 
-const buildProperties = computed<Property[][]>(() => [
-  [{ key: 'currentVersion', label: t('settings.about.currentVersion') }],
-  [{ key: 'commit', label: t('settings.about.commit') }],
-  [{ key: 'builtAt', label: t('settings.about.builtAt') }],
-  [{ key: 'apiGeneration', label: t('settings.about.apiGeneration') }],
-  [
-    { key: 'updateStatus', label: t('settings.about.updateStatus') },
-    { key: 'autoCheck', label: t('settings.about.autoCheck') },
-  ],
-])
+const buildProperties = computed<Property[][]>(() => {
+  const groups: Property[][] = [
+    [{ key: 'currentVersion', label: t('settings.about.currentVersion') }],
+    [{ key: 'builtAt', label: t('settings.about.builtAt') }],
+    [{ key: 'apiGeneration', label: t('settings.about.apiGeneration') }],
+  ]
+  if (!isInlineUpToDate.value) {
+    groups.push([{ key: 'updateStatus', label: t('settings.about.updateStatus') }])
+  }
+  return groups
+})
 
 const runtimeProperties = computed<Property[][]>(() => [
   [{ key: 'nodeRuntime', label: t('settings.about.nodeRuntime') }],
@@ -315,18 +337,6 @@ async function copyDiagnosticInfo() {
         size="sm"
         color="neutral"
         variant="outline"
-        :icon="icons.refresh"
-        :loading="checkingUpdate"
-        class="shrink-0 whitespace-nowrap"
-        @click="runUpdateCheck(true)"
-      >
-        {{ checkingUpdate ? t('settings.about.checkingUpdate') : t('settings.about.checkUpdate') }}
-      </UButton>
-      <UButton
-        type="button"
-        size="sm"
-        color="neutral"
-        variant="outline"
         :icon="diagnosticCopied ? icons.check : icons.copy"
         class="shrink-0 whitespace-nowrap"
         @click="copyDiagnosticInfo"
@@ -340,62 +350,159 @@ async function copyDiagnosticInfo() {
     </template>
 
     <section class="k-section">
-      <SectionHeading :title="t('settings.about.buildSection')" :icon="icons.info" :level="2" />
+      <SectionHeading :title="t('settings.about.buildSection')" :icon="icons.info" :level="2">
+        <template v-if="versionDisplay" #actions>
+          <div
+            class="about-auto-toggle"
+            :class="{ 'is-disabled': autoCheckDisabled }"
+            :title="
+              isDevChannel
+                ? t('settings.about.autoCheckDevHint')
+                : t('settings.about.autoCheckHint')
+            "
+          >
+            <label :for="autoCheckId" class="about-auto-label">{{
+              t('settings.about.autoCheck')
+            }}</label>
+            <USwitch
+              :id="autoCheckId"
+              :model-value="autoCheckEnabled"
+              :disabled="autoCheckDisabled"
+              size="sm"
+              :aria-label="t('settings.about.autoCheck')"
+              @update:model-value="toggleAutoCheck"
+            />
+          </div>
+          <UButton
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.refresh"
+            :loading="checkingUpdate"
+            class="shrink-0 whitespace-nowrap"
+            @click="runUpdateCheck(true)"
+          >
+            {{
+              checkingUpdate ? t('settings.about.checkingUpdate') : t('settings.about.checkUpdate')
+            }}
+          </UButton>
+        </template>
+      </SectionHeading>
       <PropertyList
         :groups="buildProperties"
         density="compact"
-        label-width="minmax(7.5rem, max-content)"
+        align="center"
+        stack="wide"
+        :label-width="propertyLabelWidth"
       >
         <template #currentVersion>
-          <div v-if="versionDisplay" class="about-inline-row">
-            <code class="about-mono-strong font-mono" :title="versionDisplay.fullVersion">{{
-              versionDisplay.primary
-            }}</code>
+          <div v-if="versionDisplay && versionSummary" class="about-split-row">
+            <div class="about-inline-row">
+              <button
+                v-if="versionSummary.identifier && versionSummary.identifierIsCommit"
+                type="button"
+                class="k-status-copy-id about-commit-copy"
+                :title="
+                  t('settings.about.copyCommitTitle', {
+                    commit: fullCommit ?? versionSummary.identifier,
+                  })
+                "
+                :aria-label="
+                  t('settings.about.copyCommitTitle', {
+                    commit: fullCommit ?? versionSummary.identifier,
+                  })
+                "
+                @click="copyCommit"
+              >
+                <code class="k-status-id-code about-commit-code font-mono">{{
+                  versionSummary.identifier
+                }}</code>
+                <UIcon
+                  :name="commitCopied ? icons.check : icons.copy"
+                  class="k-icon-13"
+                  :class="commitCopied ? 'text-success' : 'about-copy-icon'"
+                  aria-hidden="true"
+                />
+              </button>
+              <code
+                v-else-if="versionSummary.identifier"
+                class="about-mono-strong font-mono"
+                :title="versionDisplay.fullVersion"
+              >
+                {{ versionSummary.identifier }}
+              </code>
+
+              <span
+                v-if="aboutVersionBadge"
+                class="k-tag about-version-tag font-mono"
+                :class="aboutVersionBadge.tone === 'warn' ? 'is-warn' : 'is-neutral'"
+              >
+                <span>{{ aboutVersionBadge.text }}</span>
+              </span>
+
+              <template v-if="!versionSummary.identifierIsCommit && versionDisplay.shortCommit">
+                <span class="about-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  class="k-status-copy-id about-commit-copy"
+                  :title="
+                    t('settings.about.copyCommitTitle', {
+                      commit: fullCommit ?? versionDisplay.shortCommit,
+                    })
+                  "
+                  :aria-label="
+                    t('settings.about.copyCommitTitle', {
+                      commit: fullCommit ?? versionDisplay.shortCommit,
+                    })
+                  "
+                  @click="copyCommit"
+                >
+                  <code class="k-status-id-code about-commit-code font-mono">{{
+                    versionDisplay.shortCommit
+                  }}</code>
+                  <UIcon
+                    :name="commitCopied ? icons.check : icons.copy"
+                    class="k-icon-13"
+                    :class="commitCopied ? 'text-success' : 'about-copy-icon'"
+                    aria-hidden="true"
+                  />
+                </button>
+              </template>
+
+              <template v-if="isInlineUpToDate">
+                <span class="about-sep" aria-hidden="true">·</span>
+                <span class="about-status-inline">
+                  <UIcon
+                    :name="icons.checkCircle"
+                    class="k-icon-14 about-status-ok-icon"
+                    aria-hidden="true"
+                  />
+                  <span>{{ t('settings.about.upToDate') }}</span>
+                </span>
+              </template>
+            </div>
+
             <span
-              v-if="aboutVersionBadge"
-              class="k-tag font-mono"
-              :class="aboutVersionBadge.tone === 'warn' ? 'is-warn' : 'is-neutral'"
+              v-if="isInlineUpToDate && updateCheckedAtRelative && updateResult"
+              class="about-muted-sub about-row-tail"
+              :title="formatTime(updateResult.checkedAt)"
             >
-              <span>{{ aboutVersionBadge.text }}</span>
+              {{ t('settings.about.checkedAt', { time: updateCheckedAtRelative }) }}
             </span>
           </div>
           <span v-else class="text-muted">—</span>
         </template>
 
-        <template #commit>
-          <button
-            v-if="versionDisplay?.shortCommit"
-            type="button"
-            class="k-status-copy-id about-commit-copy"
-            :title="
-              t('settings.about.copyCommitTitle', {
-                commit: fullCommit ?? versionDisplay.shortCommit,
-              })
-            "
-            :aria-label="
-              t('settings.about.copyCommitTitle', {
-                commit: fullCommit ?? versionDisplay.shortCommit,
-              })
-            "
-            @click="copyCommit"
-          >
-            <code class="k-status-id-code about-commit-code font-mono">{{
-              versionDisplay.shortCommit
-            }}</code>
-            <UIcon
-              :name="commitCopied ? icons.check : icons.copy"
-              class="k-icon-13"
-              :class="commitCopied ? 'text-success' : 'about-copy-icon'"
-              aria-hidden="true"
-            />
-          </button>
-          <span v-else class="text-muted">—</span>
-        </template>
-
         <template #builtAt>
           <div v-if="builtAtIso && builtAtText" class="about-inline-row">
-            <time :datetime="builtAtIso" :title="builtAtIso">{{ builtAtText }}</time>
-            <span v-if="builtAtRelative" class="about-muted-sub">· {{ builtAtRelative }}</span>
+            <time class="about-val-strong" :datetime="builtAtIso" :title="builtAtIso">{{
+              builtAtText
+            }}</time>
+            <template v-if="builtAtRelative">
+              <span class="about-sep" aria-hidden="true">·</span>
+              <span class="about-muted-sub">{{ builtAtRelative }}</span>
+            </template>
           </div>
           <span v-else class="text-muted">—</span>
         </template>
@@ -414,23 +521,6 @@ async function copyDiagnosticInfo() {
             @retry="runUpdateCheck(true)"
           />
         </template>
-
-        <template #autoCheck>
-          <div class="about-inline-row">
-            <USwitch
-              :model-value="autoCheckEnabled"
-              :disabled="savingAutoCheck || !systemInfo"
-              size="sm"
-              :aria-label="t('settings.about.autoCheck')"
-              @update:model-value="toggleAutoCheck"
-            />
-            <span class="about-muted-sub">{{
-              isDevChannel
-                ? t('settings.about.autoCheckDevHint')
-                : t('settings.about.autoCheckHint')
-            }}</span>
-          </div>
-        </template>
       </PropertyList>
     </section>
 
@@ -448,13 +538,15 @@ async function copyDiagnosticInfo() {
         v-else-if="systemInfo"
         :groups="runtimeProperties"
         density="compact"
-        label-width="minmax(7.5rem, max-content)"
+        align="center"
+        stack="wide"
+        :label-width="propertyLabelWidth"
       >
         <template #nodeRuntime>
           <div class="about-inline-row">
             <span class="about-val-strong">Node.js {{ systemInfo.runtime.nodeVersion }}</span>
+            <span class="about-sep" aria-hidden="true">·</span>
             <span class="about-muted-sub">
-              ·
               {{
                 t('settings.about.uptime', {
                   duration: formatUptime(systemInfo.runtime.uptimeSeconds),
@@ -473,8 +565,14 @@ async function copyDiagnosticInfo() {
               v-for="ext in systemInfo.database.extensions"
               :key="ext.name"
               class="k-tag font-mono"
-              :class="ext.installed ? 'is-ok' : 'is-err'"
+              :class="ext.installed ? 'about-ext-ok' : 'is-err'"
             >
+              <UIcon
+                v-if="ext.installed"
+                :name="icons.check"
+                class="k-icon-12 about-status-ok-icon"
+                aria-hidden="true"
+              />
               <span>{{
                 ext.installed
                   ? ext.version
@@ -488,47 +586,61 @@ async function copyDiagnosticInfo() {
 
         <template #masterKey>
           <div class="about-inline-row">
-            <span class="k-tag" :class="systemInfo.masterKey.configured ? 'is-ok' : 'is-warn'">
-              <span>{{
-                systemInfo.masterKey.configured
-                  ? t('settings.about.masterKeyConfigured')
-                  : t('settings.about.masterKeyUnconfigured')
-              }}</span>
+            <template v-if="systemInfo.masterKey.configured">
+              <code
+                v-if="systemInfo.masterKey.keyId"
+                class="about-mono-strong font-mono"
+                :title="t('settings.about.masterKeyIdTitle')"
+              >
+                {{ systemInfo.masterKey.keyId }}
+              </code>
+              <span v-if="systemInfo.masterKey.keyId" class="about-sep" aria-hidden="true">·</span>
+              <span class="about-status-inline">
+                <UIcon
+                  :name="icons.checkCircle"
+                  class="k-icon-14 about-status-ok-icon"
+                  aria-hidden="true"
+                />
+                <span>{{ t('settings.about.masterKeyConfigured') }}</span>
+              </span>
+            </template>
+            <span v-else class="about-status-inline is-warn">
+              <UIcon
+                :name="icons.warning"
+                class="k-icon-14 about-status-warn-icon"
+                aria-hidden="true"
+              />
+              <span>{{ t('settings.about.masterKeyUnconfigured') }}</span>
             </span>
-            <code
-              v-if="systemInfo.masterKey.keyId"
-              class="about-mono-muted font-mono"
-              :title="t('settings.about.masterKeyIdTitle')"
-            >
-              {{ systemInfo.masterKey.keyId }}
-            </code>
           </div>
         </template>
 
         <template #logAndLocale>
           <div class="about-inline-row">
             <code class="about-mono-strong font-mono">{{ systemInfo.runtime.logLevel }}</code>
-            <span class="about-muted-sub" aria-hidden="true">·</span>
-            <span>{{ LOCALE_NATIVE_NAMES[systemInfo.runtime.locale] }}</span>
+            <span class="about-sep" aria-hidden="true">·</span>
+            <span class="about-val-strong">{{
+              LOCALE_NATIVE_NAMES[systemInfo.runtime.locale]
+            }}</span>
             <span class="about-mono-muted font-mono">({{ systemInfo.runtime.locale }})</span>
           </div>
         </template>
 
         <template #dataScale>
           <div class="about-inline-row tabular-nums">
-            <span>{{
+            <span class="about-val-strong">{{
               t('settings.about.entriesCount', { count: systemInfo.counts.entries })
             }}</span>
-            <span class="about-muted-sub" aria-hidden="true">·</span>
-            <span>{{
+            <span class="about-sep" aria-hidden="true">·</span>
+            <span class="about-val-strong">{{
               t('settings.about.episodesCount', { count: systemInfo.counts.episodes })
             }}</span>
-            <span class="about-muted-sub" aria-hidden="true">·</span>
-            <span>{{
+            <span class="about-sep" aria-hidden="true">·</span>
+            <span class="about-val-strong">{{
               t('settings.about.credentialsCount', { count: systemInfo.counts.credentials })
             }}</span>
             <template v-if="systemInfo.database.sizeBytes !== null">
-              <span class="about-muted-sub" aria-hidden="true">·</span>
+              <span class="about-sep" aria-hidden="true">·</span>
               <span class="about-muted-sub">{{
                 formatByteSize(systemInfo.database.sizeBytes)
               }}</span>
@@ -547,7 +659,9 @@ async function copyDiagnosticInfo() {
       <PropertyList
         :groups="projectProperties"
         density="compact"
-        label-width="minmax(7.5rem, max-content)"
+        align="center"
+        stack="wide"
+        :label-width="propertyLabelWidth"
       >
         <template #repository>
           <a
@@ -573,33 +687,108 @@ async function copyDiagnosticInfo() {
 </template>
 
 <style scoped>
+.about-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+.about-auto-label {
+  cursor: pointer;
+}
+.about-auto-toggle:not(.is-disabled):hover {
+  color: var(--ui-text);
+}
+.about-auto-toggle.is-disabled .about-auto-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.about-split-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
 .about-inline-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 4px 8px;
   min-width: 0;
+  min-height: 22px;
 }
 .about-mono-strong {
   font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
 }
 .about-mono-muted {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-muted);
   overflow-wrap: anywhere;
 }
 .about-val-strong {
+  font-size: 14px;
+  line-height: 22px;
   color: var(--ui-text-highlighted);
 }
 .about-muted-sub {
   font-size: 13px;
+  line-height: 22px;
   color: var(--ui-text-muted);
 }
+.about-sep {
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ui-text-dimmed);
+}
+.about-row-tail {
+  white-space: nowrap;
+}
+.about-version-tag {
+  flex: none;
+  min-height: 20px;
+  padding: 0 5px;
+  line-height: 1.25;
+}
+.about-ext-ok {
+  border-color: var(--ui-border-accented);
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-toned);
+}
+.about-status-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ui-text-toned);
+  white-space: nowrap;
+}
+.about-status-inline.is-warn {
+  color: var(--ui-warning);
+}
+.about-status-ok-icon {
+  color: var(--ui-success);
+}
+.about-status-warn-icon {
+  color: var(--ui-warning);
+}
 .about-commit-copy {
-  height: 24px;
   color: var(--ui-text-highlighted);
+}
+@media (max-width: 767.98px), (pointer: coarse) {
+  .about-commit-copy {
+    padding-inline-start: 0;
+  }
 }
 .about-commit-code {
   font-size: 13px;
@@ -614,6 +803,8 @@ async function copyDiagnosticInfo() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--ui-text-toned);
   text-decoration: underline;
   text-decoration-color: var(--ui-border-accented);

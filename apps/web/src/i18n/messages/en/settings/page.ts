@@ -27,7 +27,6 @@ export const enSettingsPageMessages = {
   'settings.about.checkingUpdate': 'Checking…',
   'settings.about.buildSection': 'Version & Build',
   'settings.about.currentVersion': 'Version',
-  'settings.about.commit': 'Commit',
   'settings.about.copyCommitTitle': 'Copy full commit SHA {commit}',
   'settings.about.commitCopied': 'Commit SHA copied',
   'settings.about.builtAt': 'Built',

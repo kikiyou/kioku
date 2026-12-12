@@ -15,20 +15,19 @@ import { ME_KEY } from '../composables/useSession'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import { buildUserMenuGroups, formatMenuVersionLabel } from '../layouts/ConsoleLayout.vue'
 import { settingsRoute } from '../routes'
+import { resolveVersionSummary } from '../versionMeta'
 
 afterEach(() => {
   syncLocaleFromStorage()
 })
 
 describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
-  it('顶栏用户菜单在未传版本时保持 5 组，传入版本时底部追加跳转关于页的第 6 组', () => {
+  it('顶栏用户菜单在未传版本时为 3 组，传入版本时底部追加可键盘访问的第 4 组', () => {
     const onSelectTheme = vi.fn()
     const onSelectLocale = vi.fn()
     const onLogout = vi.fn()
 
-    const withoutVersion = buildUserMenuGroups({
-      displayName: '林木',
-      username: 'owner',
+    const groups = buildUserMenuGroups({
       currentTheme: 'dark',
       onSelectTheme,
       currentLocale: 'system',
@@ -36,71 +35,135 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
       onLogout,
     })
 
-    expect(withoutVersion).toHaveLength(5)
-    expect(withoutVersion[0]).toEqual([{ type: 'label', label: '林木', description: 'owner' }])
-    expect(withoutVersion[1]?.map((item) => item.label)).toEqual(['账号与登录设备'])
+    expect(groups).toHaveLength(3)
+    expect(groups[0]?.map((item) => item.label)).toEqual(['账号与登录设备'])
+    expect(groups[0]?.[0]?.to).toEqual(settingsRoute('account'))
 
-    const themeGroup = withoutVersion[2] ?? []
-    expect(themeGroup[0]).toEqual({ type: 'label', label: '主题' })
-    const darkItem = themeGroup.find((item) => item.label === '深色')
-    const lightItem = themeGroup.find((item) => item.label === '浅色')
+    const prefGroup = groups[1] ?? []
+    expect(prefGroup.map((item) => item.label)).toEqual(['主题', '语言'])
+
+    const themeItem = prefGroup[0]
+    expect(themeItem?.currentValue).toBe('深色')
+    const themeOptions = themeItem?.children?.[0] ?? []
+    expect(themeOptions.map((item) => item.label)).toEqual(['跟随系统', '浅色', '深色'])
+    const darkItem = themeOptions.find((item) => item.label === '深色')
+    const lightItem = themeOptions.find((item) => item.label === '浅色')
     expect(darkItem?.checked).toBe(true)
     expect(lightItem?.checked).toBe(false)
     lightItem?.onSelect?.(new Event('select'))
     expect(onSelectTheme).toHaveBeenCalledWith('light')
 
-    const localeGroup = withoutVersion[3] ?? []
-    expect(localeGroup[0]).toEqual({ type: 'label', label: '语言' })
-    expect(localeGroup.slice(1).map((item) => item.label)).toEqual([
+    const localeItem = prefGroup[1]
+    expect(localeItem?.currentValue).toBe('跟随系统')
+    const localeOptions = localeItem?.children?.[0] ?? []
+    expect(localeOptions.map((item) => item.label)).toEqual([
       '跟随系统',
       '简体中文',
       '繁體中文',
       'English',
     ])
-    const systemLocaleItem = localeGroup.find((item) => item.label === '跟随系统')
-    const enLocaleItem = localeGroup.find((item) => item.label === 'English')
+    // 所有语言选项均不带孤立图标，保证子菜单左对齐一致
+    expect(localeOptions.every((item) => !item.icon)).toBe(true)
+    const systemLocaleItem = localeOptions.find((item) => item.label === '跟随系统')
+    const enLocaleItem = localeOptions.find((item) => item.label === 'English')
     expect(systemLocaleItem?.checked).toBe(true)
     expect(enLocaleItem?.checked).toBe(false)
     enLocaleItem?.onSelect?.(new Event('select'))
     expect(onSelectLocale).toHaveBeenCalledWith('en')
 
-    expect(withoutVersion[4]?.map((item) => item.label)).toEqual(['退出登录'])
-    withoutVersion[4]?.[0]?.onSelect?.(new Event('select'))
+    expect(groups[2]?.map((item) => item.label)).toEqual(['退出登录'])
+    groups[2]?.[0]?.onSelect?.(new Event('select'))
     expect(onLogout).toHaveBeenCalledTimes(1)
 
-    // 正式版传入版本后在底部追加跳转关于页的入口
-    const withRelease = buildUserMenuGroups({
-      displayName: '林木',
-      username: 'owner',
+    // 传入版本时追加正式 menuitem 分组，保持键盘方向键可达与跳转关于页
+    const withEdge = buildUserMenuGroups({
       currentTheme: 'dark',
       onSelectTheme,
       currentLocale: 'system',
       onSelectLocale,
       onLogout,
-      version: parseVersionDisplay('v1.3.0', '732203d89abcdef0123456789abcdef012345678'),
+      version: parseVersionDisplay('edge', '732203d89abcdef0123456789abcdef012345678'),
     })
-    expect(withRelease).toHaveLength(6)
-    expect(withRelease[5]?.[0]).toMatchObject({
-      label: 'Kioku v1.3.0',
+    expect(withEdge).toHaveLength(4)
+    expect(withEdge[3]?.[0]).toMatchObject({
+      label: '关于 · Kioku 732203d · edge',
       to: settingsRoute('about'),
+      slot: 'version',
+      summary: {
+        identifier: '732203d',
+        tag: 'edge',
+        tagTone: 'neutral',
+        identifierIsCommit: true,
+        menuText: 'Kioku 732203d · edge',
+      },
     })
 
-    // 非正式版菜单标签简洁呈现 dev/dirty，不重复 edge/dev
+    // 版本底栏元数据：正式版、git describe、edge、纯 dev、裸 SHA 与空版本
+    expect(
+      resolveVersionSummary(
+        parseVersionDisplay('v1.3.0', '732203d89abcdef0123456789abcdef012345678'),
+      ),
+    ).toMatchObject({
+      identifier: 'v1.3.0',
+      tag: null,
+      tagTone: null,
+      identifierIsCommit: false,
+      menuText: 'Kioku v1.3.0',
+    })
+    expect(resolveVersionSummary(parseVersionDisplay('edge'))).toMatchObject({
+      identifier: null,
+      tag: 'edge',
+      identifierIsCommit: false,
+      menuText: 'Kioku edge',
+    })
+    expect(
+      resolveVersionSummary(parseVersionDisplay('dev', '732203d89abcdef0123456789abcdef012345678')),
+    ).toMatchObject({
+      identifier: '732203d',
+      tag: 'dev',
+      tagTone: 'neutral',
+      identifierIsCommit: true,
+      menuText: 'Kioku 732203d · dev',
+    })
+    expect(
+      resolveVersionSummary(parseVersionDisplay('732203d89abcdef0123456789abcdef012345678')),
+    ).toMatchObject({
+      identifier: '732203d',
+      tag: 'dev',
+      identifierIsCommit: true,
+      menuText: 'Kioku 732203d · dev',
+    })
+    expect(resolveVersionSummary(parseVersionDisplay('v1.3.0-dirty'))).toMatchObject({
+      identifier: 'v1.3.0',
+      tag: 'dirty',
+      tagTone: 'warn',
+      identifierIsCommit: false,
+      menuText: 'Kioku v1.3.0 · dirty',
+    })
+    expect(resolveVersionSummary(parseVersionDisplay(''))).toMatchObject({
+      identifier: null,
+      tag: null,
+      tagTone: null,
+      identifierIsCommit: false,
+      menuText: 'Kioku',
+    })
+
     expect(formatMenuVersionLabel(parseVersionDisplay('v1.3.0-5-gb6ea3e62'))).toBe(
       'Kioku v1.3.0 · dev',
     )
     expect(formatMenuVersionLabel(parseVersionDisplay('v1.3.0-5-gb6ea3e62-dirty'))).toBe(
       'Kioku v1.3.0 · dirty',
     )
-    expect(formatMenuVersionLabel(parseVersionDisplay('edge', '732203d'))).toBe('Kioku edge')
+    expect(formatMenuVersionLabel(parseVersionDisplay('edge', '732203d'))).toBe(
+      'Kioku 732203d · edge',
+    )
+    expect(formatMenuVersionLabel(parseVersionDisplay('edge'))).toBe('Kioku edge')
     expect(formatMenuVersionLabel(parseVersionDisplay('dev'))).toBe('Kioku dev')
   })
 
   it('顶栏用户菜单在英文与繁中下同步本地化，同时保留语言原生名称', () => {
     setLocalePreference('en')
     const enGroups = buildUserMenuGroups({
-      displayName: 'Owner',
-      username: 'owner',
       currentTheme: 'system',
       onSelectTheme: vi.fn(),
       currentLocale: 'en',
@@ -108,22 +171,23 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
       onLogout: vi.fn(),
       version: parseVersionDisplay('v1.3.0'),
     })
-    expect(enGroups[1]?.[0]?.label).toBe('Account & devices')
-    expect(enGroups[2]?.[0]?.label).toBe('Theme')
-    expect(enGroups[3]?.[0]?.label).toBe('Language')
-    expect(enGroups[3]?.slice(1).map((item) => item.label)).toEqual([
+    expect(enGroups).toHaveLength(4)
+    expect(enGroups[0]?.[0]?.label).toBe('Account & devices')
+    expect(enGroups[1]?.[0]?.label).toBe('Theme')
+    expect(enGroups[1]?.[0]?.currentValue).toBe('System')
+    expect(enGroups[1]?.[1]?.label).toBe('Language')
+    expect(enGroups[1]?.[1]?.currentValue).toBe('English')
+    expect(enGroups[1]?.[1]?.children?.[0]?.map((item) => item.label)).toEqual([
       'System',
       '简体中文',
       '繁體中文',
       'English',
     ])
-    expect(enGroups[4]?.[0]?.label).toBe('Sign out')
-    expect(enGroups[5]?.[0]?.label).toBe('Kioku v1.3.0')
+    expect(enGroups[2]?.[0]?.label).toBe('Sign out')
+    expect(enGroups[3]?.[0]?.label).toBe('About · Kioku v1.3.0')
 
     setLocalePreference('zh-TW')
     const twGroups = buildUserMenuGroups({
-      displayName: 'Owner',
-      username: 'owner',
       currentTheme: 'light',
       onSelectTheme: vi.fn(),
       currentLocale: 'zh-TW',
@@ -131,17 +195,20 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
       onLogout: vi.fn(),
       version: parseVersionDisplay('v1.3.0-5-gb6ea3e62'),
     })
-    expect(twGroups[1]?.[0]?.label).toBe('帳號與登入裝置')
-    expect(twGroups[2]?.[0]?.label).toBe('主題')
-    expect(twGroups[3]?.[0]?.label).toBe('語言')
-    expect(twGroups[3]?.slice(1).map((item) => item.label)).toEqual([
+    expect(twGroups).toHaveLength(4)
+    expect(twGroups[0]?.[0]?.label).toBe('帳號與登入裝置')
+    expect(twGroups[1]?.[0]?.label).toBe('主題')
+    expect(twGroups[1]?.[0]?.currentValue).toBe('淺色')
+    expect(twGroups[1]?.[1]?.label).toBe('語言')
+    expect(twGroups[1]?.[1]?.currentValue).toBe('繁體中文')
+    expect(twGroups[1]?.[1]?.children?.[0]?.map((item) => item.label)).toEqual([
       '跟隨系統',
       '简体中文',
       '繁體中文',
       'English',
     ])
-    expect(twGroups[4]?.[0]?.label).toBe('登出')
-    expect(twGroups[5]?.[0]?.label).toBe('Kioku v1.3.0 · dev')
+    expect(twGroups[2]?.[0]?.label).toBe('登出')
+    expect(twGroups[3]?.[0]?.label).toBe('關於 · Kioku v1.3.0 · dev')
   })
 
   it('非正式版标识与诊断信息复制文案保持一致', () => {
@@ -244,6 +311,7 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     expect(html).toContain('pgvector 0.8.0')
     expect(html).toContain('zhparser 2.2')
     expect(html).toContain('3b4c5d6e7f8a9b0c')
+    expect(html.indexOf('3b4c5d6e7f8a9b0c')).toBeLessThan(html.indexOf('已配置'))
     expect(html).toContain('42 条正式记忆')
     expect(html).toContain('8 条会话摘要')
     expect(html).toContain('12 条凭据')
@@ -303,10 +371,43 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     const edgeApp = createSSRApp({ render: () => h(AboutSettings) })
     edgeApp.use(VueQueryPlugin, { queryClient: edgeQc })
     const edgeHtml = await renderToString(edgeApp)
+    expect(edgeHtml).toContain('5a9c382')
+    expect(edgeHtml).toContain('edge')
     expect(edgeHtml).toContain('发现新构建 a03fa76')
     expect(edgeHtml).toContain('3 个新提交')
     expect(edgeHtml).toContain('查看变更对比')
     expect(edgeHtml).toContain('https://github.com/lonelyman0108/kioku/compare/5a9c382...a03fa76')
+
+    // Edge 已是最新时，将状态合并进当前版本行，不再渲染重复的版本更新行
+    const edgeUpToDateQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    edgeUpToDateQc.setQueryData(ME_KEY, edgeQc.getQueryData(ME_KEY))
+    edgeUpToDateQc.setQueryData(SYSTEM_INFO_KEY, {
+      ...edgeSysInfo,
+      updateCheck: {
+        channel: 'edge',
+        autoCheckEnabled: true,
+        lastResult: {
+          channel: 'edge',
+          status: 'up_to_date',
+          latestVersion: 'edge',
+          latestCommit: '5a9c382000000000000000000000000000000001',
+          aheadBy: 0,
+          releaseUrl: 'https://github.com/lonelyman0108/kioku/releases/tag/edge',
+          compareUrl: null,
+          publishedAt: '2026-12-12T03:45:57.000Z',
+          checkedAt: '2026-12-12T05:00:00.000Z',
+          errorCode: null,
+        },
+        stale: false,
+      },
+    } satisfies SystemInfoResponse)
+    const edgeUpToDateApp = createSSRApp({ render: () => h(AboutSettings) })
+    edgeUpToDateApp.use(VueQueryPlugin, { queryClient: edgeUpToDateQc })
+    const edgeUpToDateHtml = await renderToString(edgeUpToDateApp)
+    expect(edgeUpToDateHtml).toContain('5a9c382')
+    expect(edgeUpToDateHtml).toContain('已是最新')
+    expect(edgeUpToDateHtml).not.toContain('版本更新')
+    expect(edgeUpToDateHtml).not.toContain('edge · 5a9c382')
 
     // 开发构建手动检查后同时展示最新正式版与最新 Edge 提交参考
     const devCheckedQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -338,5 +439,83 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     expect(devCheckedHtml).toContain('v1.3.0')
     expect(devCheckedHtml).toContain('最新 Edge')
     expect(devCheckedHtml).toContain('a03fa76')
+
+    // dev 渠道即使返回 status = up_to_date（如 v1.3.0-dirty 匹配最新正式版），也须保留版本更新行与最新 Edge 参考
+    const devUpToDateQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    devUpToDateQc.setQueryData(ME_KEY, qc.getQueryData(ME_KEY))
+    devUpToDateQc.setQueryData(SYSTEM_INFO_KEY, {
+      ...sysInfo,
+      build: {
+        ...sysInfo.build,
+        version: 'v1.3.0-dirty',
+      },
+      updateCheck: {
+        channel: 'dev',
+        autoCheckEnabled: true,
+        lastResult: {
+          channel: 'dev',
+          status: 'up_to_date',
+          latestVersion: 'v1.3.0',
+          latestCommit: 'a03fa76e13ee1c64e826f2a6d78cf416d2bc7513',
+          aheadBy: null,
+          releaseUrl: 'https://github.com/lonelyman0108/kioku/releases/tag/v1.3.0',
+          compareUrl: null,
+          publishedAt: '2026-12-10T08:29:25.000Z',
+          checkedAt: '2026-12-12T05:00:00.000Z',
+          errorCode: null,
+        },
+        stale: false,
+      },
+    } satisfies SystemInfoResponse)
+    const devUpToDateApp = createSSRApp({ render: () => h(AboutSettings) })
+    devUpToDateApp.use(VueQueryPlugin, { queryClient: devUpToDateQc })
+    const devUpToDateHtml = await renderToString(devUpToDateApp)
+    expect(devUpToDateHtml).toContain('版本更新')
+    expect(devUpToDateHtml).toContain('开发构建')
+    expect(devUpToDateHtml).toContain('最新 Edge')
+    expect(devUpToDateHtml).toContain('a03fa76')
+    expect(devUpToDateHtml).not.toContain('已是最新')
+
+    // 正式版已是最新时同样合并进当前版本行，且主密钥未配置时展示未配置告警态
+    const stableQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    stableQc.setQueryData(ME_KEY, {
+      ...(qc.getQueryData(ME_KEY) as Record<string, unknown>),
+      version: 'v1.3.0',
+      commit: '5a9c382000000000000000000000000000000001',
+    })
+    stableQc.setQueryData(SYSTEM_INFO_KEY, {
+      ...sysInfo,
+      build: {
+        ...sysInfo.build,
+        version: 'v1.3.0',
+        commit: '5a9c382000000000000000000000000000000001',
+      },
+      masterKey: { configured: false, keyId: null },
+      updateCheck: {
+        channel: 'stable',
+        autoCheckEnabled: true,
+        lastResult: {
+          channel: 'stable',
+          status: 'up_to_date',
+          latestVersion: 'v1.3.0',
+          latestCommit: null,
+          aheadBy: null,
+          releaseUrl: 'https://github.com/lonelyman0108/kioku/releases/tag/v1.3.0',
+          compareUrl: null,
+          publishedAt: '2026-12-10T08:29:25.000Z',
+          checkedAt: '2026-12-12T05:00:00.000Z',
+          errorCode: null,
+        },
+        stale: false,
+      },
+    } satisfies SystemInfoResponse)
+    const stableApp = createSSRApp({ render: () => h(AboutSettings) })
+    stableApp.use(VueQueryPlugin, { queryClient: stableQc })
+    const stableHtml = await renderToString(stableApp)
+    expect(stableHtml).toContain('v1.3.0')
+    expect(stableHtml).toContain('5a9c382')
+    expect(stableHtml).toContain('已是最新')
+    expect(stableHtml).not.toContain('版本更新')
+    expect(stableHtml).toContain('未配置')
   })
 })

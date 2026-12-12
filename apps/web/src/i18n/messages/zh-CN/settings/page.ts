@@ -25,7 +25,6 @@ export const zhCNSettingsPageMessages = {
   'settings.about.checkingUpdate': '检查中…',
   'settings.about.buildSection': '版本与构建',
   'settings.about.currentVersion': '当前版本',
-  'settings.about.commit': '提交指纹',
   'settings.about.copyCommitTitle': '复制完整提交指纹 {commit}',
   'settings.about.commitCopied': '已复制提交指纹',
   'settings.about.builtAt': '构建时间',

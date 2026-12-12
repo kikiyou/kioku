@@ -27,7 +27,6 @@ export const zhTWSettingsPageMessages = {
   'settings.about.checkingUpdate': '檢查中…',
   'settings.about.buildSection': '版本與建置',
   'settings.about.currentVersion': '目前版本',
-  'settings.about.commit': '提交指紋',
   'settings.about.copyCommitTitle': '複製完整提交指紋 {commit}',
   'settings.about.commitCopied': '已複製提交指紋',
   'settings.about.builtAt': '建置時間',
