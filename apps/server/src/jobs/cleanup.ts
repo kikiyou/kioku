@@ -108,6 +108,77 @@ async function purgeExpiredModelCallLogs(db: Db): Promise<{ logs: number; daily:
   return { logs: deletedLogs, daily: [...deletedDailyRows].length }
 }
 
+// 严格按全局无环锁序清理回收站超期词条：先按 entries.id ASC 锁待清理行 -> 按 dream_suggestions.id ASC 锁并物理删除引用它们的 pending 建议（禁标 rejected）-> 物理删除词条
+async function cleanupExpiredTrashEntries(
+  db: Db,
+): Promise<{ purgedEntries: number; deletedSuggestions: number }> {
+  return withTx(db, async (tx, now) => {
+    const nowRef = momentSql(now)
+    const lockedEntries = await tx.execute<{ id: string }>(sql`
+      select e.id::text as id
+      from entries e
+      where e.deleted_at is not null
+        and e.deleted_at < ${nowRef} - make_interval(days => ${TRASH_RETENTION_DAYS}::int)
+      order by e.id asc
+      for update of e
+    `)
+
+    const purgeIds = [...lockedEntries].map((r) => r.id)
+    if (!purgeIds.length) return { purgedEntries: 0, deletedSuggestions: 0 }
+
+    const purgeIdArray = uuidArrayParam(purgeIds)
+    const lockedSuggestions = await tx.execute<{ id: string }>(sql`
+      select id::text as id
+      from dream_suggestions
+      where status = 'pending'
+        and entry_ids && ${purgeIdArray}
+      order by id asc
+      for update
+    `)
+    const suggestionIds = [...lockedSuggestions].map((r) => r.id)
+
+    if (suggestionIds.length) {
+      await tx
+        .delete(dreamSuggestions)
+        .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(suggestionIds)})`)
+    }
+
+    await tx.delete(entries).where(sql`${entries.id} = any(${purgeIdArray})`)
+
+    return {
+      purgedEntries: purgeIds.length,
+      deletedSuggestions: suggestionIds.length,
+    }
+  })
+}
+
+// 兜底清理引用已物理删除词条的残留 pending 建议（仅清理 entries 中已不存在的行，回收站软删可恢复期内保持 target_deleted 语义）
+async function cleanupOrphanedPendingSuggestions(db: Db): Promise<number> {
+  return db.transaction(async (tx) => {
+    const locked = await tx.execute<{ id: string }>(sql`
+      select ds.id::text as id
+      from dream_suggestions ds
+      where ds.status = 'pending'
+        and exists (
+          select 1
+          from unnest(ds.entry_ids) as eid(entry_id)
+          where not exists (
+            select 1 from entries e where e.id = eid.entry_id
+          )
+        )
+      order by ds.id asc
+      for update of ds
+    `)
+    const ids = [...locked].map((r) => r.id)
+    if (!ids.length) return 0
+
+    await tx
+      .delete(dreamSuggestions)
+      .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(ids)})`)
+    return ids.length
+  })
+}
+
 // 严格按全局无环锁序清理过期会话摘要：仅锁待处理摘要 -> 锁并物理删除引用它们的 pending 建议（禁标 rejected）-> 清信号向量 -> 满 30 天物理删除
 async function cleanupExpiredEpisodes(
   db: Db,
@@ -356,7 +427,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     expiredSessions,
     expiredGrants,
     prunedTurns,
-    purgedEntries,
+    trashCleanup,
     decidedSuggestions,
     episodeCleanup,
     ,
@@ -372,15 +443,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
       .where(lte(deviceGrants.expiresAt, sql`now()`))
       .returning({ id: deviceGrants.id }),
     pruneIdleTurnBuffers(db),
-    db
-      .delete(entries)
-      .where(
-        and(
-          isNotNull(entries.deletedAt),
-          lt(entries.deletedAt, sql`now() - make_interval(days => ${TRASH_RETENTION_DAYS}::int)`),
-        ),
-      )
-      .returning({ id: entries.id }),
+    cleanupExpiredTrashEntries(db),
     cleanupDecidedSuggestions(db),
     cleanupExpiredEpisodes(db),
     // 回收软删会话摘要残留的信号向量
@@ -397,15 +460,23 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     purgeExpiredAuditLogs(db),
   ])
 
-  await Promise.all([pruneStaleTidyCheckedVersions(db), pruneExpiredDreamFailedCooldown(db)])
+  const [, , orphanedSuggestions] = await Promise.all([
+    pruneStaleTidyCheckedVersions(db),
+    pruneExpiredDreamFailedCooldown(db),
+    cleanupOrphanedPendingSuggestions(db),
+  ])
 
   return {
     sessions: expiredSessions.length,
     deviceGrants: expiredGrants.length,
     turnBuffer: prunedTurns,
-    entries: purgedEntries.length + episodeCleanup.purgedEpisodes,
+    entries: trashCleanup.purgedEntries + episodeCleanup.purgedEpisodes,
     suggestions:
-      decidedSuggestions.deleted + decidedSuggestions.compacted + episodeCleanup.deletedSuggestions,
+      decidedSuggestions.deleted +
+      decidedSuggestions.compacted +
+      episodeCleanup.deletedSuggestions +
+      trashCleanup.deletedSuggestions +
+      orphanedSuggestions,
     modelCallLogs: purgedModelUsage.logs,
     modelUsageDaily: purgedModelUsage.daily,
     auditLogs: purgedAuditLogs,
