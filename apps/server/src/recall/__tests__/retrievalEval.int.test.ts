@@ -37,19 +37,19 @@ function envFloor(name: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
-// 回归门禁下限（默认按初始保守底线防误报；在真实 PG + zhparser 跑出基线后可收紧为「实测值 - 0.05」）
+// 回归门禁下限：真实 PG + zhparser 实测基线（fulltext / hybrid 均为 0.969）减 0.05
 const THRESHOLDS: Record<'fulltext' | 'hybrid', RetrievalThresholds> = {
   fulltext: {
-    hit1: envFloor('KIOKU_EVAL_FULLTEXT_HIT1_MIN', 0.55),
-    hit3: envFloor('KIOKU_EVAL_FULLTEXT_HIT3_MIN', 0.7),
-    mrr: envFloor('KIOKU_EVAL_FULLTEXT_MRR_MIN', 0.65),
-    recall5: envFloor('KIOKU_EVAL_FULLTEXT_RECALL5_MIN', 0.7),
+    hit1: envFloor('KIOKU_EVAL_FULLTEXT_HIT1_MIN', 0.92),
+    hit3: envFloor('KIOKU_EVAL_FULLTEXT_HIT3_MIN', 0.92),
+    mrr: envFloor('KIOKU_EVAL_FULLTEXT_MRR_MIN', 0.92),
+    recall5: envFloor('KIOKU_EVAL_FULLTEXT_RECALL5_MIN', 0.92),
   },
   hybrid: {
-    hit1: envFloor('KIOKU_EVAL_HYBRID_HIT1_MIN', 0.55),
-    hit3: envFloor('KIOKU_EVAL_HYBRID_HIT3_MIN', 0.7),
-    mrr: envFloor('KIOKU_EVAL_HYBRID_MRR_MIN', 0.65),
-    recall5: envFloor('KIOKU_EVAL_HYBRID_RECALL5_MIN', 0.7),
+    hit1: envFloor('KIOKU_EVAL_HYBRID_HIT1_MIN', 0.92),
+    hit3: envFloor('KIOKU_EVAL_HYBRID_HIT3_MIN', 0.92),
+    mrr: envFloor('KIOKU_EVAL_HYBRID_MRR_MIN', 0.92),
+    recall5: envFloor('KIOKU_EVAL_HYBRID_RECALL5_MIN', 0.92),
   },
 }
 
