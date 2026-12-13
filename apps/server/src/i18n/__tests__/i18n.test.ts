@@ -53,7 +53,7 @@ describe('服务端多语言词典与核心函数', () => {
     else process.env.KIOKU_LANG = originalKiokuLang
   })
 
-  it('三语词典键完全对齐、非空且占位符集合一致', () => {
+  it('三语词典键完全对齐、非空、占位符一致且英文词典无残留中文', () => {
     const baseKeys = Object.keys(SERVER_MESSAGES['zh-CN']).sort()
     expect(baseKeys.length).toBeGreaterThan(10)
 
@@ -66,6 +66,9 @@ describe('服务端多语言词典与核心函数', () => {
         expect(extractPlaceholders(text), `placeholders for ${locale}.${key}`).toEqual(
           extractPlaceholders(SERVER_MESSAGES['zh-CN'][key]),
         )
+        if (locale === 'en') {
+          expect(text, `en.${key} must not contain CJK`).not.toMatch(/[\u4e00-\u9fff]/)
+        }
       }
     }
   })

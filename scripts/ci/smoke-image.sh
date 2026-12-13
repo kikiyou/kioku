@@ -64,10 +64,12 @@ fail() {
 for _ in $(seq 1 60); do
   if curl -fsS "$base/v1/health" > /dev/null 2>&1; then
     curl -fsS "$base/" | grep -q '<title>Kioku</title>' || fail "首页不是管理界面"
+    docker exec "$name" kioku-ctl --version | grep -q '^kioku-ctl ' || fail "kioku-ctl 不可用"
     status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/v1/setup" \
       -H 'content-type: application/json' \
       -d '{"setupCode":"'"$setup_code"'","username":"smoke","displayName":"Smoke","password":"correct horse battery"}')
     [ "$status" = 201 ] || fail "初始化接口返回 $status"
+    docker exec "$name" kioku-ctl status --json | grep -q '"ready": true' || fail "kioku-ctl status 未就绪"
     echo "镜像冒烟测试通过"
     exit 0
   fi

@@ -35,6 +35,9 @@ jobs:
       # 提交信息只要 git 和 bash：放在后台构建之前，标题不合规时不白跑两个构建
       - name: 提交信息
         run: scripts/ci/check-msg.sh
+      # 密钥扫描不依赖外部服务：放在后台构建之前，补齐外部 PR 未执行本地 pre-commit 的缺口
+      - name: 密钥扫描
+        run: scripts/ci/gitleaks.sh
       # 两个镜像在后台构建，和后面的准备、完整检查同时进行：测试库由服务端测试开始前等，服务端镜像到冒烟时再等
       - name: 测试数据库（后台准备）
         if: steps.kind.outputs.code == 'true'

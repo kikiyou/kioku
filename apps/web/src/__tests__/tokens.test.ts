@@ -81,6 +81,7 @@ describe('两套主题的令牌', () => {
 
   it('圆角归零且阴影清空', () => {
     expect(light['--ui-radius']).toMatch(/^0(rem|px)?$/)
+    expect(dark['--ui-radius'] ?? light['--ui-radius']).toMatch(/^0(rem|px)?$/)
     expect(css).toContain('--shadow-*: initial;')
     expect(theme.switch.slots.base).toContain('rounded-none')
     expect(theme.switch.slots.thumb).toContain('rounded-none')
