@@ -2,6 +2,42 @@
 
 ## [未发布]
 
+## [1.4.0] - 2026-12-13
+
+Compatible with `api: 3` and includes 2 incremental database migrations (`0013_credential_index_columns` and `0014_api_key_reveal_permission`, keeping the 15-table flat schema unchanged) that run automatically on startup with no database rebuild required.
+
+### Features
+
+- **Decoupled Credentials, Plaintext Index & MCP Read/Write Loop**: Completely decoupled memories from managed credentials by removing `{{cred:...}}` placeholder parsing and references. Added migration `0013` (`credentials.uris` and `username` derived plaintext index columns with non-fatal startup backfill) and migration `0014` (`can_reveal_credentials` permission on `api_keys` and `device_grants` enforced by schema, DB `CHECK`, and `PATCH` cascade guards). Enhanced `kioku_list_credentials` with URL/keyword ranking and added `kioku_save_credential` (with 409 non-secret conflict summaries, optimistic locking, and primary-field protection) and `kioku_reveal_credential` (with rate limiting and audit logging), plus bounded LRU `turn_buffer` scrubbing to prevent secret leakage and centralized URL/DSN credential stripping in `@kioku/contracts` (#306).
+- **Credentials Workspace Overhaul & Plaintext Field Visibility**: Rebuilt the Credentials page with a multi-select tag cloud, three-line summary rows, a single-column detail workspace with an on-demand audit drawer, and a unified Credential Fields editor supporting default field renaming, per-field secret/plaintext toggles, default-expanded `secret: false` values, multi-URL editing, and `+N` realm badges; consolidated duplicated form/button styles across the console (#307).
+- **Server-Locale Writing Policy**: Propagated the instance default locale (`settings.locale`, falling back to `KIOKU_LOCALE` / `KIOKU_LANG` / `en`) into `/v1/mcp` and `session.start` independently of request `Accept-Language`, guiding agents to write natural-language memory and credential fields in the instance default language while keeping proper nouns, code, URLs, and identifiers intact (#309).
+- **Dedicated Security & Change Log and Credentials Access Log**: Promoted system-level Security & Change Log (excluding credentials) to its own Settings tab (`/settings/audit`, 3 groups / 9 items) with category and denied/error filters; added a top-level `All credentials / Access log` switcher (`/credentials?view=logs`) showing access and mutation history across all credentials (including deleted credentials and revoked API keys via `GET /v1/console/keys?includeRevoked=true`), multi-value `AuditLogQuery` filters, and responsive filter popovers on narrow viewports (#310).
+- **Upgraded About Page, System Info & Three-Channel Update Checks**: Added read-only `GET /v1/console/system` returning build metadata, Node runtime/uptime, PostgreSQL version and `pgvector`/`zhparser` extension status, irreversible master key fingerprint (`keyId`), log level, default locale, data counts, and database size without exposing DSNs or secrets. Added `stable` / `edge` / `dev` update checking (`POST /v1/console/system/check-update`, `PUT /v1/console/settings/update-check`) with strict SemVer 2.0 comparison, 24h success / 5m failure caching, 30s manual cooldown, and `KIOKU_CHECK_UPDATES=false` opt-out. Added one-click sanitized diagnostic copy and clickable non-release badges in the header (#311, #312).
+
+### Bug Fixes & Refinements
+
+- **Scheduled Organize Failure Backoff, Fatal Pause & Grouped Retries**: Added stepped backoff (`2h` / `6h` / `12h` / `24h`) after scheduled organize failures and automatic pause on upstream fatal errors (auth, missing model, quota exhaustion) with automatic resume upon model config updates, re-enable, or successful runs. Automatically resolved older failed runs when a covering run succeeds cleanly, rolled back `retriedByRunId` on queue removal/clear/cancel/circuit-break aborts, and grouped consecutive matching failures in the background task popover for one-click group retry or dismissal (#313).
+- **Streamlined Organize Secret Notices & Unified Trilingual Terminology**: Simplified suspected-secret hints during memory organization to lightweight location markers (removing `maskedSnippet` and blocking confirmation modals) and standardized trilingual credential-permission terminology to `Disabled / Inject only / Inject & read plaintext` and `Allow credential injection / Allow reading credential plaintext` (#308).
+- **Header Spacing, Nested Account Submenus & About Page Alignment**: Refined header brand-to-badge spacing (down to `360px` viewports), refactored the desktop account dropdown into nested Theme/Language submenus with keyboard-accessible version footer (`Kioku <version/short-commit> [badge] >`) mirrored in the mobile drawer, moved the auto-check toggle and check-update button into the About `Version & Build` section header, merged current version and commit display with inline up-to-date status for non-`dev` channels, and unified centerline alignment across locales and screen widths (#314).
+
+---
+
+兼容 `api: 3`，包含 2 个增量数据库迁移（`0013_credential_index_columns` 与 `0014_api_key_reveal_permission`，保持 15 张扁平表结构不变），服务启动时自动完成迁移，无需重建库。
+
+### 新功能
+
+- **凭据彻底解耦、明文索引与 MCP 存取闭环**：彻底移除记忆与凭据的 `{{cred:...}}` 占位符耦合与引用逻辑；新增迁移 `0013`（`credentials.uris` / `username` 明文派生索引列与启动期非致命回填）与迁移 `0014`（`api_keys` / `device_grants` 独立 `can_reveal_credentials` 权限位及三层非法组合约束）；新增并完善 MCP 凭据三工具（增强 `kioku_list_credentials` 网址/关键词排序，新增 `kioku_save_credential` 支持 409 非密冲突摘要、乐观锁与模板主字段保护，新增 `kioku_reveal_credential` 支持限频与强审计读取），并接入有界 LRU 对话回洗（`turn_buffer` 防明文泄露）及 `@kioku/contracts` 统一网址/DSN 去口令校验（#306）。
+- **重构凭据管理工作台与默认展开明文字段**：改版凭据页为左栏多选标签云、中栏三行信息卡片与单栏详情工作台（访问与变更记录收进右侧按需抽屉），合并「凭据字段」编辑区支持重命名默认字段、逐项切换机密/明文、控制台默认展开 `secret: false` 明文值、多网址逐行增删与多场域 `+N` 折叠，并统一全站表单与按钮高度基线（#307）。
+- **约束记忆与凭据写入语言跟随服务默认语言**：将实例默认语言（`settings.locale`，兜底 `KIOKU_LOCALE` / `KIOKU_LANG` / `en`）透传至 `/v1/mcp` 与 `session.start` 并与客户端 `Accept-Language` 解耦，在写入工具与启动引导中明确自然语言内容跟随服务默认语言、专有名词/代码/网址与标识保持原样（#309）。
+- **分离凭据访问记录与设置安全变更日志**：将「安全与变更记录」升级为设置独立二级项 `/settings/audit`（3 组 9 项，固定排除凭据事件，支持分类与仅看拒绝/异常筛选）；凭据页新增顶层「全部凭据 / 访问记录」（`/credentials?view=logs`）切换，集中查看全部凭据（含已删除凭据与经 `GET /v1/console/keys?includeRevoked=true` 纳入的已吊销密钥来源）记录，并补齐多值查询参数与窄屏筛选弹层（#310）。
+- **升级关于页系统信息与三通道新版本检测**：新增只读 `GET /v1/console/system` 返回构建信息、Node 运行时与时长、PostgreSQL 版本与 `pgvector`/`zhparser` 扩展状态、主密钥不可逆指纹（`keyId`）、日志级别、默认语言、数据规模与库体积（绝不返回连接串或密钥）；新增 `stable` / `edge` / `dev` 三通道版本检测（`POST /v1/console/system/check-update`、`PUT /v1/console/settings/update-check`，含严格 SemVer 2.0 比较、24 小时成功 / 5 分钟失败缓存、30 秒防连点冷却与 `KIOKU_CHECK_UPDATES=false` 开关），并在关于页提供一键复制脱敏诊断信息与顶栏非正式构建微标（#311、#312）。
+
+### 问题修复与优化
+
+- **定时整理失败退避暂停、同范围异常自动结案与分组重试**：常规三模式定时整理失败后按 `2h` / `6h` / `12h` / `24h` 阶梯退避；命中上游致命故障（鉴权、模型不存在、额度熔断）时自动暂停全部定时巡检与追赶，在对话模型更新、重新启用或有效运行成功后自动恢复；同范围无错完成后自动结案历史失败并在移出/清空/取消/熔断中止时完整回滚 `retriedByRunId`；后台任务异常区按默认重试范围聚合连续失败卡片，支持整组一键重试或忽略并联动运行/排队状态（#313）。
+- **简化整理疑似凭据提示与统一三语权限用词**：整理记忆中疑似凭据改为仅保留位置标记与轻量提示（移除 `maskedSnippet` 与阻断确认弹窗），并将全站三语凭据权限用词统一为「禁止 / 仅注入 / 注入与读取明文」「允许凭据注入 / 允许读取凭据明文」（#308）。
+- **优化顶栏间距、个人菜单二级子菜单与关于页排版**：调整顶栏品牌标与非正式微标间距并消除 `360px` 英文顶栏重叠；桌面个人菜单升级为二级子菜单（主题/语言展示当前值并修正左对齐、键盘方向键可达底栏版本号入口 `Kioku <版本/短提交> [微标] >`），移动端抽屉同步统一；关于页将「自动检测」与「检查更新」收拢至「版本与构建」标题右侧，合并当前版本与提交指纹并在非 `dev` 渠道最新态内联展示，统一全页跨语言与窄屏中线对齐（#314）。
+
 ## [1.3.0] - 2026-12-10
 
 Compatible with `api: 3` with no database migrations required (remains on the 15-table flat schema `0000`–`0012`).
