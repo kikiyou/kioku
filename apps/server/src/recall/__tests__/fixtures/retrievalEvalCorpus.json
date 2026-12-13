@@ -595,5 +595,27 @@
       "query": "定期备份与恢复校验方案",
       "expectedIds": ["db-backup-verify", "home-nas-backup"]
     }
+  ],
+  "offTopicQueries": [
+    {
+      "id": "q-offtopic-quantum",
+      "query": "量子纠缠门电路退相干保真度"
+    },
+    {
+      "id": "q-offtopic-penguin",
+      "query": "南极帝企鹅冬季孵卵育雏习性"
+    },
+    {
+      "id": "q-offtopic-bach",
+      "query": "古典钢琴赋格对位复调演奏技巧"
+    },
+    {
+      "id": "q-offtopic-crispr",
+      "query": "CRISPR Cas9 gene editing ribonucleoprotein"
+    },
+    {
+      "id": "q-offtopic-mars",
+      "query": "Mars rover radioisotope thermoelectric generator"
+    }
   ]
 }

@@ -13,6 +13,8 @@ export const RETRIEVAL_QUERY_CATEGORIES = [
 
 export type RetrievalQueryCategory = (typeof RETRIEVAL_QUERY_CATEGORIES)[number]
 
+const VALID_QUERY_CATEGORIES = new Set<string>(RETRIEVAL_QUERY_CATEGORIES)
+
 export interface RetrievalCorpusEntry {
   id: string
   title: string
@@ -35,9 +37,15 @@ export interface RetrievalQueryCase {
   expectedIds: string[]
 }
 
+export interface OffTopicQueryCase {
+  id: string
+  query: string
+}
+
 export interface RetrievalEvalCorpus {
   entries: RetrievalCorpusEntry[]
   queries: RetrievalQueryCase[]
+  offTopicQueries: OffTopicQueryCase[]
 }
 
 export interface RankedRetrievalHit {
@@ -102,6 +110,10 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
     }
     entryIds.add(entry.id)
 
+    if (typeof entry.title !== 'string' || !entry.title.trim()) {
+      errors.push(`语料词条 ${entry.id} 缺少 title`)
+    }
+
     const parsed = CreateEntryRequest.safeParse({
       title: entry.title,
       summary: entry.summary,
@@ -120,6 +132,7 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
   }
 
   for (const entry of corpus.entries) {
+    const seenLinks = new Set<string>()
     for (const targetId of entry.links ?? []) {
       if (!entryIds.has(targetId)) {
         errors.push(`词条 ${entry.id} 的双链目标不存在：${targetId}`)
@@ -127,6 +140,10 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
       if (targetId === entry.id) {
         errors.push(`词条 ${entry.id} 存在指向自身的双链`)
       }
+      if (seenLinks.has(targetId)) {
+        errors.push(`词条 ${entry.id} 存在重复双链目标：${targetId}`)
+      }
+      seenLinks.add(targetId)
     }
   }
 
@@ -142,17 +159,27 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
     }
     queryIds.add(q.id)
 
+    if (!VALID_QUERY_CATEGORIES.has(q.category)) {
+      errors.push(`查询用例 ${q.id} 类别非法：${String(q.category)}`)
+    } else {
+      categorySet.add(q.category)
+    }
+
     if (!q.query.trim()) {
       errors.push(`查询用例 ${q.id} 查询串为空`)
     }
     if (!q.expectedIds.length) {
       errors.push(`查询用例 ${q.id} 缺少 expectedIds`)
     }
-    categorySet.add(q.category)
+    const seenExpected = new Set<string>()
     for (const expectedId of q.expectedIds) {
       if (!entryIds.has(expectedId)) {
         errors.push(`查询用例 ${q.id} 引用了不存在的期望词条：${expectedId}`)
       }
+      if (seenExpected.has(expectedId)) {
+        errors.push(`查询用例 ${q.id} 存在重复的 expectedId：${expectedId}`)
+      }
+      seenExpected.add(expectedId)
     }
   }
 
@@ -162,9 +189,27 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
     }
   }
 
+  if (!corpus.offTopicQueries.length) {
+    errors.push('语料缺少无关静音查询（offTopicQueries）')
+  }
+  for (const q of corpus.offTopicQueries) {
+    if (!q.id.trim()) {
+      errors.push('存在空 id 的静音查询用例')
+      continue
+    }
+    if (queryIds.has(q.id)) {
+      errors.push(`静音查询用例 id 重复：${q.id}`)
+    }
+    queryIds.add(q.id)
+    if (!q.query.trim()) {
+      errors.push(`静音查询用例 ${q.id} 查询串为空`)
+    }
+  }
+
   return errors
 }
 
+// 按 Top 5 截断计算单条查询的 Hit@1、Hit@3、RR@5 与 Recall@5
 export function evaluateQueryCase(
   queryCase: RetrievalQueryCase,
   rankedHits: readonly RankedRetrievalHit[],
@@ -249,19 +294,22 @@ export function evaluateRetrievalRun(
   }
 }
 
+function floorWithMargin(value: number, margin = 0.05): number {
+  return Math.max(0, Math.floor((value - margin) * 100 + 1e-9) / 100)
+}
+
 export function formatEvalReport(label: string, summary: RetrievalEvalSummary): string {
   const lines: string[] = [
-    `[retrieval-eval:${label}] queries=${summary.total} Hit@1=${summary.hit1.toFixed(3)} Hit@3=${summary.hit3.toFixed(3)} MRR=${summary.mrr.toFixed(3)} Recall@5=${summary.recall5.toFixed(3)} miss@3=${summary.missesTop3.length} miss@5=${summary.missesTop5.length}`,
+    `[retrieval-eval:${label}] queries=${summary.total} Hit@1=${summary.hit1.toFixed(3)} Hit@3=${summary.hit3.toFixed(3)} MRR@5=${summary.mrr.toFixed(3)} Recall@5=${summary.recall5.toFixed(3)} miss@3=${summary.missesTop3.length} miss@5=${summary.missesTop5.length}`,
   ]
   for (const category of RETRIEVAL_QUERY_CATEGORIES) {
     const cat = summary.byCategory[category]
     lines.push(
-      `  - ${category.padEnd(21)} n=${String(cat.total).padStart(2)} Hit@1=${cat.hit1.toFixed(3)} Hit@3=${cat.hit3.toFixed(3)} MRR=${cat.mrr.toFixed(3)} Recall@5=${cat.recall5.toFixed(3)}`,
+      `  - ${category.padEnd(21)} n=${String(cat.total).padStart(2)} Hit@1=${cat.hit1.toFixed(3)} Hit@3=${cat.hit3.toFixed(3)} MRR@5=${cat.mrr.toFixed(3)} Recall@5=${cat.recall5.toFixed(3)}`,
     )
   }
-  const margin = (value: number) => Math.max(0, Number((value - 0.05).toFixed(2)))
   lines.push(
-    `  suggested floors (baseline - 0.05): hit1=${margin(summary.hit1).toFixed(2)} hit3=${margin(summary.hit3).toFixed(2)} mrr=${margin(summary.mrr).toFixed(2)} recall5=${margin(summary.recall5).toFixed(2)}`,
+    `  suggested floors (baseline - 0.05): hit1=${floorWithMargin(summary.hit1).toFixed(2)} hit3=${floorWithMargin(summary.hit3).toFixed(2)} mrr=${floorWithMargin(summary.mrr).toFixed(2)} recall5=${floorWithMargin(summary.recall5).toFixed(2)}`,
   )
   for (const miss of summary.missesTop3) {
     const got =
@@ -338,10 +386,19 @@ export function deterministicBilingualVector(text: string): number[] {
 }
 
 export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
-  let dot = 0
-  const len = Math.min(a.length, b.length)
-  for (let i = 0; i < len; i++) {
-    dot += (a[i] ?? 0) * (b[i] ?? 0)
+  if (a.length !== b.length) {
+    throw new RangeError(`向量维度不一致：${a.length} !== ${b.length}`)
   }
-  return dot
+  let dot = 0
+  let normASq = 0
+  let normBSq = 0
+  for (let i = 0; i < a.length; i++) {
+    const av = a[i] ?? 0
+    const bv = b[i] ?? 0
+    dot += av * bv
+    normASq += av * av
+    normBSq += bv * bv
+  }
+  if (normASq === 0 || normBSq === 0) return 0
+  return dot / (Math.sqrt(normASq) * Math.sqrt(normBSq))
 }

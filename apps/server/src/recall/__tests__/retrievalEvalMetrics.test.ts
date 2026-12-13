@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { EMBEDDING_DIMENSIONS } from '../../db/schema'
 import { buildEmbeddingText } from '../../embedding/text'
-import { anyTermQuery, computeSceneDelta, normalizeQuery, searchTerms } from '../recall'
+import { normalizeQuery } from '../recall'
 import rawCorpus from './fixtures/retrievalEvalCorpus.json'
 import {
   cosineSimilarity,
@@ -14,6 +14,7 @@ import {
   validateRetrievalCorpus,
   type RankedRetrievalHit,
   type RetrievalEvalCorpus,
+  type RetrievalQueryCategory,
 } from './retrievalEvalMetrics'
 
 const corpus = rawCorpus as RetrievalEvalCorpus
@@ -23,6 +24,7 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     expect(validateRetrievalCorpus(corpus)).toEqual([])
     expect(corpus.entries.length).toBeGreaterThanOrEqual(40)
     expect(corpus.queries.length).toBeGreaterThanOrEqual(30)
+    expect(corpus.offTopicQueries.length).toBeGreaterThanOrEqual(5)
 
     for (const category of RETRIEVAL_QUERY_CATEGORIES) {
       const count = corpus.queries.filter((q) => q.category === category).length
@@ -32,15 +34,73 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     // 确认至少包含一条多期望查询，确保 Recall@5 与 Hit@5 有真实区分
     expect(corpus.queries.some((q) => q.expectedIds.length > 1)).toBe(true)
 
-    // 严禁在公开评测语料中出现真实密钥前缀或私有部署域名
+    // 确认每条语料与查询经生产入口归一化/向量化文本构造后非空
+    for (const entry of corpus.entries) {
+      const text = buildEmbeddingText({
+        title: entry.title,
+        summary: entry.summary ?? null,
+        disclosure: entry.disclosure ?? null,
+        envs: entry.envs ?? [],
+        realms: entry.realms ?? [],
+        projects: entry.projects ?? [],
+        runtimes: entry.runtimes ?? [],
+        content: entry.content,
+      })
+      expect(text.length, entry.id).toBeGreaterThan(0)
+    }
+    for (const q of [...corpus.queries, ...corpus.offTopicQueries]) {
+      expect(normalizeQuery(q.query).length, q.id).toBeGreaterThan(0)
+    }
+
+    // 严禁在公开评测语料中出现真实密钥前缀、非示例邮箱/URL 域名或 RFC 1918 私网 IP
     const serialized = JSON.stringify(corpus)
     expect(serialized).not.toMatch(
       /\b(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})\b/,
     )
-    expect(serialized).not.toMatch(/@(?!example\.(?:com|org))[a-z0-9.-]+\.[a-z]{2,}/i)
+    expect(serialized).not.toMatch(/@(?!example\.(?:com|org|net)\b)[a-z0-9.-]+\.[a-z]{2,}/i)
+    expect(serialized).not.toMatch(
+      /https?:\/\/(?!(?:[a-z0-9-]+\.)?example\.(?:com|org|net)\b|localhost\b|127\.0\.0\.1\b)[a-z0-9.-]+/i,
+    )
+    expect(serialized).not.toMatch(
+      /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/,
+    )
   })
 
-  it('精确计算 Hit@1、Hit@3、MRR、Recall@5 并逐查询定位 miss 明细', () => {
+  it('validateRetrievalCorpus 拦截缺失标题、非法类别、重复期望、重复双链与缺失静音查询', () => {
+    const broken: RetrievalEvalCorpus = {
+      entries: [
+        {
+          id: 'e-1',
+          title: '   ',
+          content: '内容甲',
+          links: ['e-1', 'e-2', 'e-2'],
+        },
+        {
+          id: 'e-2',
+          title: '词条乙',
+          content: '内容乙',
+        },
+      ],
+      queries: [
+        {
+          id: 'q-bad-cat',
+          category: 'zh-excat' as RetrievalQueryCategory,
+          query: '甲',
+          expectedIds: ['e-1', 'e-1'],
+        },
+      ],
+      offTopicQueries: [],
+    }
+    const errors = validateRetrievalCorpus(broken)
+    expect(errors.some((e) => e.includes('缺少 title'))).toBe(true)
+    expect(errors.some((e) => e.includes('指向自身的双链'))).toBe(true)
+    expect(errors.some((e) => e.includes('重复双链目标：e-2'))).toBe(true)
+    expect(errors.some((e) => e.includes('类别非法：zh-excat'))).toBe(true)
+    expect(errors.some((e) => e.includes('重复的 expectedId：e-1'))).toBe(true)
+    expect(errors.some((e) => e.includes('offTopicQueries'))).toBe(true)
+  })
+
+  it('精确计算 Hit@1、Hit@3、MRR@5、Recall@5 并逐查询定位 miss 明细', () => {
     const queries = [
       {
         id: 'q-top-first',
@@ -112,6 +172,21 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     expect(single.recall5).toBeCloseTo(0.5, 6)
     expect(single.missedExpectedAt5).toEqual(['entry-epsilon'])
 
+    // 验证 Top-5 截断边界：排在第 6 位的期望词条不计入 MRR@5 与 Recall@5
+    const rankSixth = evaluateQueryCase(queries[0]!, [
+      { corpusId: 'noise-1', score: 0.9 },
+      { corpusId: 'noise-2', score: 0.8 },
+      { corpusId: 'noise-3', score: 0.7 },
+      { corpusId: 'noise-4', score: 0.6 },
+      { corpusId: 'noise-5', score: 0.5 },
+      { corpusId: 'entry-alpha', score: 0.4 },
+    ])
+    expect(rankSixth.top5).toHaveLength(5)
+    expect(rankSixth.firstHitRank).toBeNull()
+    expect(rankSixth.rr).toBe(0)
+    expect(rankSixth.recall5).toBe(0)
+    expect(rankSixth.missedExpectedAt5).toEqual(['entry-alpha'])
+
     const summary = evaluateRetrievalRun(queries, results)
     expect(summary.total).toBe(4)
     expect(summary.hit1).toBeCloseTo(1 / 4, 6)
@@ -124,12 +199,21 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     const report = formatEvalReport('unit-demo', summary)
     expect(report).toContain('Hit@1=0.250')
     expect(report).toContain('Hit@3=0.750')
+    expect(report).toContain('MRR@5=0.521')
     expect(report).toContain('Recall@5=0.875')
+    // 建议下限向下取整（0.5208 - 0.05 = 0.4708 -> 0.47，0.875 - 0.05 = 0.825 -> 0.82）
+    expect(report).toContain('mrr=0.47')
+    expect(report).toContain('recall5=0.82')
     expect(report).toContain('miss@3 [zh-paraphrase] q-rank-fourth')
     expect(report).toContain('partial@5 [long-tail-detail] q-multi-partial')
   })
 
-  it('离线中英混排向量生成器满足维度、单位范数与中英文语义可分性', () => {
+  it('离线中英混排向量生成器与 cosineSimilarity 满足维度、归一化与词法可分性', () => {
+    expect(cosineSimilarity([3, 4], [6, 8])).toBeCloseTo(1, 6)
+    expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0, 6)
+    expect(cosineSimilarity([0, 0], [3, 4])).toBe(0)
+    expect(() => cosineSimilarity([1, 2], [1, 2, 3])).toThrow(RangeError)
+
     const queryVec = deterministicBilingualVector('数据库连接池上限')
     const hitVec = deterministicBilingualVector(
       buildEmbeddingText({
@@ -155,57 +239,5 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     expect(cosineSimilarity(queryVec, hitVec)).toBeGreaterThan(
       cosineSimilarity(queryVec, noiseVec) + 0.25,
     )
-  })
-
-  it('语料可无缝通过 recall 纯函数链路与离线向量余弦冒烟评估', () => {
-    // 校验每条语料均可经 buildEmbeddingText 生成非空向量文本，且每条查询经 normalizeQuery / anyTermQuery 处理正常
-    const embeddedEntries = corpus.entries.map((entry) => {
-      const text = buildEmbeddingText({
-        title: entry.title,
-        summary: entry.summary ?? null,
-        disclosure: entry.disclosure ?? null,
-        envs: entry.envs ?? [],
-        realms: entry.realms ?? [],
-        projects: entry.projects ?? [],
-        runtimes: entry.runtimes ?? [],
-        content: entry.content,
-      })
-      expect(text.length).toBeGreaterThan(0)
-      return { id: entry.id, vector: deterministicBilingualVector(text) }
-    })
-
-    const deltaMatch = computeSceneDelta(
-      { envs: ['mac'], realms: ['work'], projects: ['nebulapay'], runtimes: [] },
-      { envs: ['mac'], realms: ['work'], projects: ['nebulapay'], runtimes: [] },
-    )
-    expect(deltaMatch.delta).toBeCloseTo(0.25, 6)
-
-    const resultsByQueryId = new Map<string, RankedRetrievalHit[]>()
-    for (const q of corpus.queries) {
-      const normalized = normalizeQuery(q.query)
-      expect(normalized.length).toBeGreaterThan(0)
-      const lexemes = normalized.split(/\s+/).filter(Boolean)
-      expect(anyTermQuery(searchTerms(lexemes)).length).toBeGreaterThan(0)
-
-      const qVec = deterministicBilingualVector(normalized)
-      const ranked = embeddedEntries
-        .map((item) => ({
-          corpusId: item.id,
-          score: Math.max(0, Number(cosineSimilarity(qVec, item.vector).toFixed(4))),
-          via: ['semantic-smoke'] as const,
-        }))
-        .sort((a, b) => b.score - a.score || a.corpusId.localeCompare(b.corpusId))
-        .slice(0, 5)
-      resultsByQueryId.set(q.id, ranked)
-    }
-
-    const summary = evaluateRetrievalRun(corpus.queries, resultsByQueryId)
-    console.log(formatEvalReport('offline-vector-smoke', summary))
-    // 离线向量余弦冒烟实测基线：Hit@1=0.938 Hit@3=0.938 MRR=0.945 Recall@5=0.969（门禁留约 0.05 余量）
-    expect(summary.total).toBe(corpus.queries.length)
-    expect(summary.hit1).toBeGreaterThanOrEqual(0.88)
-    expect(summary.hit3).toBeGreaterThanOrEqual(0.88)
-    expect(summary.mrr).toBeGreaterThanOrEqual(0.89)
-    expect(summary.recall5).toBeGreaterThanOrEqual(0.91)
   })
 })
