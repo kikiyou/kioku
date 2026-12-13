@@ -130,7 +130,7 @@ mkdir -p ~/kioku-backup
 docker compose exec db pg_dump -U postgres -Fc kioku > ~/kioku-backup/kioku-$(date +%F-%H%M%S).dump
 ```
 
-- **Automatic Cleanup:** An hourly background job purges expired login sessions, expired browser authorization grants, turn buffers idle for over 24 hours, trashed memories older than 30 days, expired session summaries older than 30 days (along with their associated pending suggestions and signal vectors), resolved organization suggestions older than 30 days, stale `tidy_checked_versions` / `dream_failed_cooldown` settings keys, expired model call logs / daily usage aggregates per retention settings, and security audit logs older than 90 days.
+- **Automatic Cleanup:** An hourly background job purges expired login sessions, expired browser authorization grants, turn buffers idle for over 24 hours, trashed memories older than 30 days (along with their associated or orphaned pending suggestions), expired session summaries older than 30 days (along with their associated pending suggestions and signal vectors), resolved organization suggestions older than 30 days, stale `tidy_checked_versions` / `dream_failed_cooldown` settings keys, expired model call logs / daily usage aggregates per retention settings, and security audit logs older than 90 days.
 
 ## Upgrades & Rollbacks
 

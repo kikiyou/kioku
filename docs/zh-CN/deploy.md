@@ -130,7 +130,7 @@ mkdir -p ~/kioku-backup
 docker compose exec db pg_dump -U postgres -Fc kioku > ~/kioku-backup/kioku-$(date +%F-%H%M%S).dump
 ```
 
-- **自动清理：** 每小时后台清理任务会自动移除过期登录会话、过期浏览器授权申请、闲置超 24 小时的轮次缓冲、回收站超 30 天的记忆、过期超 30 天的会话摘要（连同其关联待确认建议与信号向量）、已处理超 30 天的整理建议、`tidy_checked_versions` / `dream_failed_cooldown` 失效键、按保留期清理超期模型调用明细与日汇总，以及超过 90 天的安全审计记录。
+- **自动清理：** 每小时后台清理任务会自动移除过期登录会话、过期浏览器授权申请、闲置超 24 小时的轮次缓冲、回收站超 30 天的记忆（连同其关联或孤立的待确认建议）、过期超 30 天的会话摘要（连同其关联待确认建议与信号向量）、已处理超 30 天的整理建议、`tidy_checked_versions` / `dream_failed_cooldown` 失效键、按保留期清理超期模型调用明细与日汇总，以及超过 90 天的安全审计记录。
 
 ## 升级与回滚
 

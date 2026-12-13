@@ -2,13 +2,15 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
-import { dreamSuggestions, entries, turnBuffer } from '../../db/schema'
+import { dreamSuggestions, entries, entryLinks, turnBuffer } from '../../db/schema'
 import type { BufferedBucket } from '../../extraction/buffer'
+import { loadInbox } from '../../extraction/dream'
 import {
   insertDreamProposal,
   loadExistingCrossSuggestions,
   suggestionFingerprint,
 } from '../../extraction/reorganizeSuggestions'
+import { previewHygieneSweep } from '../../memory/hygieneSweep'
 import { loadTidyCheckedVersions, mergeTidyCheckedVersions } from '../../models/store'
 import {
   issueTestApiKey,
@@ -427,5 +429,169 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
       [liveA!.id]: 2,
       [liveB!.id]: 3,
     })
+  })
+
+  it('回收站超期物理清理同步删除关联及孤立 pending 建议，保留可恢复期内 target_deleted 建议与活跃断链索引', async () => {
+    const [expiredTrash, recentTrash, liveEntry] = await database.db
+      .insert(entries)
+      .values([
+        {
+          shortId: 'm-trsh23',
+          kind: 'entry',
+          title: '超期回收站词条',
+          content: '引用活跃词条 [[m-keep23]]。',
+          deletedAt: sql`now() - interval '35 days'`,
+        },
+        {
+          shortId: 'm-trsh56',
+          kind: 'entry',
+          title: '近期回收站词条',
+          content: '仍在可恢复期内。',
+          deletedAt: sql`now() - interval '5 days'`,
+        },
+        {
+          shortId: 'm-keep23',
+          kind: 'entry',
+          title: '活跃保留词条',
+          content: '正文引用已超期词条 [[m-trsh23]]。',
+        },
+      ])
+      .returning({ id: entries.id, shortId: entries.shortId })
+
+    await database.db.insert(entryLinks).values([
+      // 被清理词条的出链应随 entries 删除外键级联清除
+      { sourceEntryId: expiredTrash!.id, targetShortId: liveEntry!.shortId },
+      // 活跃词条指向被清理词条的出链应保留，供结构检查报告 missing 断链
+      { sourceEntryId: liveEntry!.id, targetShortId: expiredTrash!.shortId },
+    ])
+
+    const missingUuid = '11111111-1111-4111-8111-111111111111'
+    const [
+      expiredSingleSug,
+      expiredMultiSug,
+      recentTrashSug,
+      liveSug,
+      orphanSug,
+      recentRejectedSug,
+    ] = await database.db
+      .insert(dreamSuggestions)
+      .values([
+        {
+          kind: 'tidy',
+          entryIds: [expiredTrash!.id],
+          entryVersions: [1],
+          proposedTitle: '规范超期词条',
+          reason: '单目标待确认建议随超期回收站清理删除',
+          fingerprint: 'fp-trash-purge-single',
+          status: 'pending',
+        },
+        {
+          kind: 'merge_duplicates',
+          entryIds: [expiredTrash!.id, liveEntry!.id],
+          entryVersions: [1, 1],
+          keepId: liveEntry!.id,
+          proposedTitle: '合并重复词条',
+          proposedContent: '合并正文。',
+          reason: '多目标合并建议中任一成员超期清理即整体删除',
+          fingerprint: 'fp-trash-purge-multi',
+          status: 'pending',
+        },
+        {
+          kind: 'update',
+          entryIds: [recentTrash!.id],
+          entryVersions: [1],
+          proposedContent: '更新近期软删词条。',
+          reason: '回收站可恢复期内保持 target_deleted 语义',
+          fingerprint: 'fp-trash-recent-keep',
+          status: 'pending',
+        },
+        {
+          kind: 'adjust_boot_mode',
+          entryIds: [liveEntry!.id],
+          entryVersions: [1],
+          proposedBootMode: 'index',
+          reason: '活跃词条建议应保留',
+          fingerprint: 'fp-trash-live-keep',
+          status: 'pending',
+        },
+        {
+          kind: 'merge_duplicates',
+          entryIds: [missingUuid, liveEntry!.id],
+          entryVersions: [1, 1],
+          keepId: liveEntry!.id,
+          proposedTitle: '历史孤立建议',
+          proposedContent: '孤立合并正文。',
+          reason: '引用已物理消失词条的历史孤立建议应被兜底清理',
+          fingerprint: 'fp-trash-orphan-pending',
+          status: 'pending',
+        },
+        {
+          kind: 'tidy',
+          entryIds: [expiredTrash!.id],
+          entryVersions: [1],
+          proposedTitle: '近期已驳回建议',
+          reason: '已决建议保持原有保留周期，不受待确认清理影响',
+          fingerprint: 'fp-trash-recent-rejected',
+          status: 'rejected',
+          decidedAt: sql`now() - interval '10 days'`,
+        },
+      ])
+      .returning({ id: dreamSuggestions.id })
+
+    const counts = await cleanupExpired(database.db)
+    expect(counts.entries).toBe(1)
+    expect(counts.suggestions).toBe(3)
+
+    // 校验 entries：仅超期回收站词条被物理删除
+    const remainingEntries = await database.db
+      .select({ id: entries.id })
+      .from(entries)
+      .orderBy(entries.shortId)
+    expect(remainingEntries.map((r) => r.id).sort()).toEqual(
+      [recentTrash!.id, liveEntry!.id].sort(),
+    )
+
+    // 校验 dream_suggestions：超期单/多目标与孤立 pending 建议均已物理删除（未标 rejected）
+    const remainingSuggestions = await database.db.select().from(dreamSuggestions)
+    const sugById = new Map(remainingSuggestions.map((r) => [r.id, r]))
+    expect(sugById.has(expiredSingleSug!.id)).toBe(false)
+    expect(sugById.has(expiredMultiSug!.id)).toBe(false)
+    expect(sugById.has(orphanSug!.id)).toBe(false)
+    expect(sugById.get(recentTrashSug!.id)?.status).toBe('pending')
+    expect(sugById.get(liveSug!.id)?.status).toBe('pending')
+    expect(sugById.get(recentRejectedSug!.id)?.status).toBe('rejected')
+
+    // 校验 loadInbox：仅剩可恢复期 target_deleted 建议与活跃建议，无已清理条目的僵尸卡片
+    const inbox = await loadInbox(database.db)
+    expect(inbox.pendingCount).toBe(2)
+    const syncById = new Map(inbox.items.map((item) => [item.id, item.syncState]))
+    expect(syncById.get(recentTrashSug!.id)).toBe('target_deleted')
+    expect(syncById.get(liveSug!.id)).toBe('fresh')
+
+    // 校验 entry_links：来自被清理词条的出链已由外键级联删除，活跃词条的悬空出链保留并可被结构检查检出
+    const remainingLinks = await database.db.select().from(entryLinks)
+    expect(remainingLinks).toHaveLength(1)
+    expect(remainingLinks[0]).toMatchObject({
+      sourceEntryId: liveEntry!.id,
+      targetShortId: expiredTrash!.shortId,
+    })
+    const hygiene = await previewHygieneSweep(database.db)
+    expect(hygiene.brokenLinks).toEqual([
+      expect.objectContaining({
+        shortId: liveEntry!.shortId,
+        targets: [
+          {
+            targetShortId: expiredTrash!.shortId,
+            status: 'missing',
+            targetTitle: null,
+          },
+        ],
+      }),
+    ])
+
+    // 再次执行幂等
+    const secondCounts = await cleanupExpired(database.db)
+    expect(secondCounts.entries).toBe(0)
+    expect(secondCounts.suggestions).toBe(0)
   })
 })
