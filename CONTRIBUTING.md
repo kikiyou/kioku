@@ -19,7 +19,7 @@
 
 - 首行 ≤ 72 个字符（中文算 1 个），主题动词开头、末尾不加句号。
 - scope 可省，只用小写字母、数字和 `._/-`。不兼容改动在冒号前加 `!`，正文写 `BREAKING CHANGE:`。
-- **禁止任何署名 trailer**（`Co-authored-by`、`Signed-off-by` 等）。
+- **禁止 AI/Bot 署名与评审 trailer**（`Signed-off-by`、`Co-committed-by`、`Generated-by`、`Assisted-by`、`Made-with`、`Reviewed-on`、`Reviewed-by` 及 AI/Bot 的 `Co-authored-by` 等）；标准格式的人类协作 `Co-authored-by: 姓名 <邮箱>`（如多人 PR squash 合并）允许保留。
 - 首行不写需求号、阶段号这类流程编号。
 
 | emoji | type | 用途 |

@@ -8,7 +8,7 @@
 
 - 只在分支或 worktree 上工作，分支名 `<type>/<slug>`；用 `scripts/pr.sh` 开 PR，**不直接提交或推送 main**。原因：main 受保护，PR 是唯一经过门禁的入口。
 - 提交与 PR 标题：`<emoji> <type>(<scope>): <中文主题>`，首行 ≤ 72 字符；类型表见 CONTRIBUTING.md「提交规范」。钩子会拦下不合规的提交。
-- **不加任何署名 trailer**（Co-authored-by 等）。原因：规范禁止，钩子与 CI 两道都拦。
+- **不加任何署名 trailer**（包括 agent 自身署名、`Signed-off-by` 等）。原因：规范禁止 AI/工具署名与评审 trailer，钩子与 CI 两道都拦（钩子仅放行标准格式的人类协作 `Co-authored-by`）。
 - 注释只讲代码本身，不写需求号、阶段号、验收号这类流程编号；这些编号只留在 `docs/` 的过程文档。`scripts/lint/comments.sh` 会检查。
 - 单文件与组件样式行数遵循只减不增棘轮（`scripts/lint/file-size.sh`，不限制全仓总行数）：新建生产代码单文件不超过 1,000 行、`.vue` `<style>` 总计不超过 250 行；既有超限文件在 `scripts/lint/file-size.allowlist` 中只允许收紧（`--tighten`）或移除，禁止净增。新增前端业务单测不再使用 `?raw` 源码正则绑死 `.vue` 结构（`?raw` 仅留给规范门禁测试）。
 - 提交前跑 `scripts/check.sh`（纯文档改动可用 `--quick`），结果写进 PR 的「验证」节。

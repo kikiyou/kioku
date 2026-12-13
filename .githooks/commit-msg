@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 受管文件，来自 ci-workflows@v2.0.0 的 hooks/commit-msg：不在本仓直接改，见 CONTRIBUTING.md「受管文件」
-# 校验提交信息：首行结构、type 与 emoji 的固定对应、首行长度，以及禁止署名与评审 trailer。
+# 校验提交信息：首行结构、type 与 emoji 的固定对应、首行长度，以及禁止工具/Bot 署名与评审 trailer（放行标准格式的人类协作 Co-authored-by）。
 # 本仓的方言与扩展类型写在同目录的 commit.conf；CI 用 scripts/ci/check-msg.sh 以同一脚本复核。
 # 兼容 macOS 自带的 bash 3.2 与 Linux，不依赖系统 locale。
 set -u
@@ -13,9 +13,9 @@ conf="$(dirname "$0")/commit.conf"
 # 约定式方言只允许通用类型，扩展类型与 release 都依赖 emoji 表达
 [ "$DIALECT" = gitmoji ] || EXTRA_TYPES=
 
-# git 的注释行和 --verbose 附带的 diff 都不属于提交信息
-body=$(sed -e '/^# ------------------------ >8 ------------------------$/,$d' -e '/^#/d' "$msg_file")
-header=$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{p;q;}')
+# git 的注释行和 --verbose 附带的 diff 都不属于提交信息；统一去掉 CR 以兼容网页/API 生成的 CRLF
+body=$(LC_ALL=C tr -d '\r' < "$msg_file" | LC_ALL=C sed -e '/^# ------------------------ >8 ------------------------$/,$d' -e '/^#/d')
+header=$(printf '%s\n' "$body" | LC_ALL=C sed -n '/[^[:space:]]/{p;q;}')
 
 fail() {
   printf '提交信息不符合规范：%s\n' "$1" >&2
@@ -33,10 +33,35 @@ fail() {
   exit 1
 }
 
-# 署名与评审 trailer 对所有提交都禁止，包括下面放行的 git 自动信息。
-# Reviewed-on、Reviewed-by 是 Gitea 网页合并时默认写进正文的，带着平台地址和评审人邮箱
-if printf '%s\n' "$body" | grep -Eiq '^[[:space:]]*(Co-authored-by|Co-committed-by|Signed-off-by|Generated-by|Assisted-by|Reviewed-on|Reviewed-by)[[:space:]]*:|Generated with \[?Claude'; then
-  fail "不允许署名或评审 trailer（Co-authored-by、Signed-off-by、Reviewed-on 等）或工具署名行，删掉这些行后重新提交"
+# 工具署名与评审 trailer 对所有提交都禁止，包括下面放行的 git 自动信息。
+# Reviewed-on、Reviewed-by 是 Gitea 网页合并时默认写进正文的，带着平台地址和评审人邮箱；
+# Co-authored-by 仅放行标准格式的人类协作署名（如 GitHub 多人 PR squash 合并），仍拦截 AI/Bot 与格式不规范写法。
+if printf '%s\n' "$body" | LC_ALL=C grep -Eiq '^[[:space:]]*(Co-committed-by|Signed-off-by|Generated-by|Assisted-by|Made-with|Reviewed-on|Reviewed-by)[[:space:]]*:|Generated (with|by) \[?(Claude|Copilot|Cursor|Codex|Gemini|OpenCode|Windsurf|Antigravity|Aider|ChatGPT|Amp)([^a-z]|$)'; then
+  fail "不允许署名或评审 trailer（Signed-off-by、Reviewed-on、Generated-by 等）或工具署名行，删掉这些行后重新提交"
+fi
+
+if printf '%s\n' "$body" | LC_ALL=C grep -Eiq '^[[:space:]]*Co-authored-by[[:space:]]*:'; then
+  coauthor_bad=$(printf '%s\n' "$body" | LC_ALL=C grep -Ei '^[[:space:]]*Co-authored-by[[:space:]]*:' | while IFS= read -r line; do
+    if ! printf '%s\n' "$line" | LC_ALL=C grep -Eiq '^Co-authored-by:[ ]+[^<>[:space:]][^<>]*[ ]+<[^[:space:]<>@]+@[^[:space:]<>@.]+(\.[^[:space:]<>@.]+)+>[ ]*$'; then
+      printf '%s\n' "$line"
+      break
+    fi
+    co_val=${line#*:}
+    co_name=${co_val%%<*}
+    co_name=$(printf '%s\n' "$co_name" | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    co_mail=${co_val#*<}
+    co_mail=${co_mail%%>*}
+    # 拦截 [bot]、常见 AI/Bot 署名与邮箱域名；姓名中的 Claude 仅拦截独立词或 AI/型号变体，避免误杀 Jean-Claude、Claude Dupont 等真实人名
+    if printf '%s\n' "$co_val" | LC_ALL=C grep -Eiq '\[bot\]' \
+      || printf '%s\n' "$co_name" | LC_ALL=C grep -Eiq '^[^a-z0-9]*(claude([[:space:]._/-]*(code|opus|sonnet|haiku|ai|bot|agent|[0-9])([^a-z]|$)|[[:space:]]*\(|[^a-z0-9]*$)|cursor([[:space:](._/-]|ai|bot|[^a-z0-9]*$)|bot([[:space:](._/-]|[^a-z0-9]*$))|[-_]bot([^a-z]|$)|(^|[^a-z0-9])(anthropic|openai|copilot|codex|chatgpt|cursoragent|aider|gemini|opencode|windsurf|antigravity|codeium|devin[-_[:space:]]ai|factory[-_[:space:]]droid|github[-_[:space:]]actions|dependabot|renovate)([^a-z]|$)' \
+      || printf '%s\n' "$co_mail" | LC_ALL=C grep -Eiq '@([^@]*\.)?(anthropic\.com|claude\.ai|openai\.com|chatgpt\.com|cursor\.com|cursor\.sh|aider\.chat|opencode\.ai|ampcode\.com|codeium\.com|windsurf\.com|cognition\.ai|devin\.ai|factory\.ai|augmentcode\.com|sweep\.dev|qodo\.ai|tabnine\.com|cline\.bot|sourcegraph\.com)$|^([^@]*[+._-])?(claude[._-]?(code|ai|bot|agent|opus|sonnet|haiku)|copilot|codex|chatgpt|cursoragent|aider|opencode|windsurf|antigravity|codeium|github[-_.]?actions|dependabot|renovate)([+._-][^@]*)?@|^([0-9]+\+)?claude@users\.noreply\.github\.com$|^([^@]*[+_-])?bot([0-9]*([+_-][^@]*)?)?@|^gemini(-[a-z0-9-]+)?@google\.com$|^(noreply|actions)@github\.com$|^noreply@google\.com$'; then
+      printf '%s\n' "$line"
+      break
+    fi
+  done)
+  if [ -n "$coauthor_bad" ]; then
+    fail "不允许 AI/Bot 或格式不规范的 Co-authored-by（仅允许标准「Co-authored-by: 姓名 <邮箱>」的人类协作署名）：${coauthor_bad}"
+  fi
 fi
 
 [ -n "$header" ] || fail "提交信息为空"
