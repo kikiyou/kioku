@@ -1,3 +1,4 @@
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
 
@@ -332,9 +333,162 @@ function findZhTwViolations(path: string, source: string): string[] {
   return found
 }
 
+function isZhTwLocaleCheck(rawExpr: ts.Expression): boolean {
+  let expr = rawExpr
+  while (ts.isParenthesizedExpression(expr)) expr = expr.expression
+  if (!ts.isBinaryExpression(expr)) return false
+  const op = expr.operatorToken.kind
+  if (op !== ts.SyntaxKind.EqualsEqualsEqualsToken && op !== ts.SyntaxKind.EqualsEqualsToken) {
+    return false
+  }
+  const left = expr.left
+  const right = expr.right
+  return (
+    (ts.isIdentifier(left) &&
+      left.text === 'locale' &&
+      ts.isStringLiteral(right) &&
+      right.text === 'zh-TW') ||
+    (ts.isIdentifier(right) &&
+      right.text === 'locale' &&
+      ts.isStringLiteral(left) &&
+      left.text === 'zh-TW')
+  )
+}
+
+function isComparisonOperand(node: ts.Node): boolean {
+  const parent = node.parent
+  if (!ts.isBinaryExpression(parent)) return false
+  const op = parent.operatorToken.kind
+  return (
+    op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+    op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+    op === ts.SyntaxKind.EqualsEqualsToken ||
+    op === ts.SyntaxKind.ExclamationEqualsToken
+  )
+}
+
+function collectEnglishStringsFromAst(
+  sf: ts.SourceFile,
+  node: ts.Node,
+  out: { line: number; text: string }[],
+) {
+  const push = (target: ts.Node, raw: string) => {
+    const text = raw.replace(PLACEHOLDER_RE, '□')
+    if (!text) return
+    const line = sf.getLineAndCharacterOfPosition(target.getStart(sf)).line + 1
+    out.push({ line, text })
+  }
+
+  const visit = (n: ts.Node) => {
+    if (ts.isIfStatement(n) && isZhTwLocaleCheck(n.expression)) {
+      if (n.elseStatement) visit(n.elseStatement)
+      return
+    }
+    if (ts.isConditionalExpression(n) && isZhTwLocaleCheck(n.condition)) {
+      visit(n.whenFalse)
+      return
+    }
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+      if (!isComparisonOperand(n)) push(n, n.text)
+      return
+    }
+    if (ts.isTemplateExpression(n)) {
+      const assembled =
+        n.head.text + n.templateSpans.map((span) => `□${span.literal.text}`).join('')
+      push(n, assembled)
+      for (const span of n.templateSpans) visit(span.expression)
+      return
+    }
+    ts.forEachChild(n, visit)
+  }
+
+  visit(node)
+}
+
+function contractEnStrings(source: string): { line: number; text: string }[] {
+  const sf = ts.createSourceFile('contracts-i18n.ts', source, ts.ScriptTarget.Latest, true)
+  const out: { line: number; text: string }[] = []
+  const seenDecls = new Set<string>()
+
+  const getPropName = (name: ts.PropertyName): string | null => {
+    if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+      return name.text
+    }
+    return null
+  }
+
+  const extractEnPropsFromObject = (obj: ts.ObjectLiteralExpression) => {
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue
+      const key = getPropName(prop.name)
+      if (key === 'en' || key === 'enLower') {
+        collectEnglishStringsFromAst(sf, prop.initializer, out)
+      } else if (ts.isObjectLiteralExpression(prop.initializer)) {
+        extractEnPropsFromObject(prop.initializer)
+      }
+    }
+  }
+
+  const walkTop = (n: ts.Node) => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
+      const name = n.name.text
+      if (
+        (name === 'FIELD_NAMES' ||
+          name === 'FALLBACK_ISSUE_MESSAGES' ||
+          name === 'LOCALE_NATIVE_NAMES') &&
+        ts.isObjectLiteralExpression(n.initializer)
+      ) {
+        seenDecls.add(name)
+        extractEnPropsFromObject(n.initializer)
+        return
+      }
+      if (name === 'EXACT_CONTRACT_MESSAGES' && ts.isObjectLiteralExpression(n.initializer)) {
+        seenDecls.add(name)
+        for (const prop of n.initializer.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue
+          if (ts.isArrayLiteralExpression(prop.initializer) && prop.initializer.elements[1]) {
+            collectEnglishStringsFromAst(sf, prop.initializer.elements[1], out)
+          }
+        }
+        return
+      }
+      if (name === 'PARAMETERIZED_TRANSLATORS') {
+        seenDecls.add(name)
+        collectEnglishStringsFromAst(sf, n.initializer, out)
+        return
+      }
+    }
+    if (ts.isFunctionDeclaration(n) && n.name?.text === 'localizeScope' && n.body) {
+      seenDecls.add('localizeScope')
+      collectEnglishStringsFromAst(sf, n.body, out)
+      return
+    }
+    ts.forEachChild(n, walkTop)
+  }
+
+  walkTop(sf)
+
+  for (const required of [
+    'FIELD_NAMES',
+    'EXACT_CONTRACT_MESSAGES',
+    'FALLBACK_ISSUE_MESSAGES',
+    'PARAMETERIZED_TRANSLATORS',
+    'localizeScope',
+  ]) {
+    if (!seenDecls.has(required)) {
+      throw new Error(`contracts/src/i18n.ts 缺少预期英文翻译声明：${required}`)
+    }
+  }
+
+  return out
+}
+
 function findEnViolations(path: string, source: string, checkUntranslatedCjk = true): string[] {
   const found: string[] = []
-  for (const { line, text } of dictionaryValueStrings(source)) {
+  const items = path.endsWith('/packages/contracts/src/i18n.ts')
+    ? contractEnStrings(source)
+    : dictionaryValueStrings(source)
+  for (const { line, text } of items) {
     if (NATIVE_LOCALE_NAME_VALUES.has(text)) continue
     if (checkUntranslatedCjk && /[\u4e00-\u9fff]/.test(text)) {
       found.push(`${path}:${line} 英文词典残留未翻译中文：${text.trim().slice(0, 60)}`)
@@ -478,6 +632,54 @@ const text = [
         `英文应拦截：${needle}`,
       ).toBe(true)
     }
+
+    const contractEnSample = `
+// 注释里的 en: '不应误报'
+const FIELD_NAMES = {
+  标题: { 'zh-TW': '標題', en: 'Title 未翻译', enLower: 'a lowercase 未翻' },
+}
+const EXACT_CONTRACT_MESSAGES = {
+  示例: ['繁中範例', 'Dream fallback 未翻'],
+}
+const FALLBACK_ISSUE_MESSAGES = {
+  'zh-CN': '请求格式错误',
+  'zh-TW': '請求格式錯誤',
+  en: 'Fallback 未翻',
+}
+function localizeScope(scope: string, locale: 'zh-TW' | 'en') {
+  if (scope === '正文') return locale === 'zh-TW' ? '正文' : 'scope 未翻'
+  return scope
+}
+const PARAMETERIZED_TRANSLATORS = [
+  {
+    pattern: /^x$/,
+    translate: (m: string[], locale: 'zh-TW' | 'en') => {
+      if (locale === 'zh-TW') {
+        const unit = m[1] === '个' ? '個' : '項'
+        return \`繁中 \${unit}\`
+      }
+      return m[1] === '个' ? 'Ternary left 未翻' : 'Ternary right 未翻'
+    },
+  },
+]
+`
+    const contractEnHits = findEnViolations('/packages/contracts/src/i18n.ts', contractEnSample)
+    expect(contractEnHits.some((h) => h.includes('不应误报'))).toBe(false)
+    expect(contractEnHits.some((h) => h.includes('繁中'))).toBe(false)
+    for (const needle of [
+      'Title 未翻译',
+      'a lowercase 未翻',
+      'Dream fallback 未翻',
+      'Fallback 未翻',
+      'scope 未翻',
+      'Ternary left 未翻',
+      'Ternary right 未翻',
+    ]) {
+      expect(
+        contractEnHits.some((h) => h.includes(needle)),
+        `契约英文应拦截：${needle}`,
+      ).toBe(true)
+    }
   })
 
   it('简体中文界面与契约不包含内部黑话与口语', () => {
@@ -502,7 +704,9 @@ const text = [
       found.push(...findEnViolations(path, source))
     }
     if (contractI18nEntry) {
-      found.push(...findEnViolations(contractI18nEntry[0], contractI18nEntry[1], false))
+      const extracted = contractEnStrings(contractI18nEntry[1])
+      expect(extracted.length).toBeGreaterThan(140)
+      found.push(...findEnViolations(contractI18nEntry[0], contractI18nEntry[1]))
     }
     expect(found).toEqual([])
   })

@@ -1,0 +1,621 @@
+{
+  "entries": [
+    {
+      "id": "db-pool-billing",
+      "title": "账单服务数据库连接池配置",
+      "summary": "NebulaPay 账单库连接池上限 24，经 PgBouncer transaction 模式复用。",
+      "content": "NebulaPay 账单服务接入 PostgreSQL 时，应用侧数据库连接池上限设为 24，idleTimeout 设为 30s，并统一经 PgBouncer transaction 模式复用连接；高并发对账排查可同时检查只读副本延迟。",
+      "disclosure": "调整账单服务数据库连接池参数或排查连接数打满时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["postgresql", "database"],
+      "links": ["db-replica-lag"]
+    },
+    {
+      "id": "db-migration-index",
+      "title": "数据库迁移索引创建规范",
+      "summary": "线上表新增索引必须使用 CREATE INDEX CONCURRENTLY 且放在事务外。",
+      "content": "生产环境给大表新增索引时，迁移脚本必须拆出事务块并执行 CREATE INDEX CONCURRENTLY，严禁在默认事务中建索引，避免锁表阻塞线上写入流量。",
+      "disclosure": "编写数据库 schema 迁移或线上表新增索引时",
+      "realms": ["work"],
+      "topics": ["postgresql", "migration"]
+    },
+    {
+      "id": "db-replica-lag",
+      "title": "只读副本延迟排查手册",
+      "summary": "报表查询复制延迟超过 5 秒时先查 pg_stat_replication 与长事务。",
+      "content": "分析报表路由到 PostgreSQL 只读副本，若复制延迟超过 5 秒，优先检查 pg_stat_replication 的 replay_lag 以及主库上阻塞 VACUUM 的长事务。",
+      "disclosure": "排查只读副本同步延迟或报表数据滞后时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["postgresql", "ops"]
+    },
+    {
+      "id": "db-backup-verify",
+      "title": "夜间数据库备份演练周期",
+      "summary": "每月首个周三凌晨 03:00 在预发库恢复 pg_dump 快照并校验行计数。",
+      "content": "核心 PostgreSQL 集群每日凌晨执行全量 pg_dump 逻辑备份；每月第一个周三凌晨 03:00 自动在预发库执行恢复演练，核对关键表行计数与校验和，确认定期备份可正常恢复。",
+      "disclosure": "确认数据库备份周期、恢复演练或校验方案时",
+      "realms": ["work"],
+      "topics": ["postgresql", "backup"]
+    },
+    {
+      "id": "sqlite-wal-checkpoint",
+      "title": "SQLite WAL 模式与检查点调优",
+      "summary": "桌面端本地缓存开启 WAL 与 synchronous=NORMAL，规避 SQLITE_BUSY。",
+      "content": "HarborUI 桌面客户端的本地 SQLite 缓存默认启用 PRAGMA journal_mode=WAL、synchronous=NORMAL 与 busy_timeout=5000，避免并发读写时频繁报 SQLITE_BUSY。",
+      "disclosure": "排查桌面端 SQLite 并发写锁或 WAL 膨胀时",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["sqlite", "storage"]
+    },
+    {
+      "id": "redis-session-store",
+      "title": "会话缓存选型决定：Redis 替代 Memcached",
+      "summary": "登录会话统一存放 Redis 集群，支持字段级 TTL 与主动吊销。",
+      "content": "架构评审决定采用 Redis 作为登录会话缓存，不再使用 Memcached。主要考量是 Redis 原生支持 Hash 字段级过期、持久化快照以及按用户维度批量吊销会话。",
+      "disclosure": "讨论会话缓存组件选型或 Redis 与 Memcached 取舍时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["redis", "cache"]
+    },
+    {
+      "id": "redis-pool-leak",
+      "title": "Redis 连接池泄漏故障复盘",
+      "summary": "异常分支漏调 client.release() 导致连接耗尽，改为 try/finally 归还。",
+      "content": "订单回调消费者曾出现 Redis 连接池泄漏，根因是解析 JSON 抛错时跳过了 client.release()。已修复为在 try/finally 中统一归还连接，并将借出等待超时 maxWait 收紧至 2000ms。",
+      "disclosure": "排查 Redis 连接池耗尽或客户端句柄泄漏时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["redis", "incident"]
+    },
+    {
+      "id": "redis-lock-ttl",
+      "title": "分布式锁过期时间约束",
+      "summary": "基于 Redis 的分布式锁必须设置过期时间与随机令牌，严防死锁。",
+      "content": "所有使用 Redis SET NX PX 实现的分布式锁都必须显式设置合理过期时间（TTL）并写入随机持有者令牌，解锁时通过 Lua 脚本比对令牌再删除，严禁无过期锁引发死锁。",
+      "disclosure": "实现并发互斥或分布式锁逻辑时",
+      "realms": ["work"],
+      "topics": ["redis", "distributed-lock"]
+    },
+    {
+      "id": "nginx-ingress-502",
+      "title": "Nginx Ingress 502 Bad Gateway 排查步骤",
+      "summary": "Pod 优雅停机短于 kube-proxy 摘流会触发 502，需加 preStop 与调大读超时。",
+      "content": "滚动发布期间若 Nginx Ingress 出现间歇性 502 Bad Gateway，优先确认业务容器是否配置 preStop sleep 5 以覆盖 kube-proxy 摘流延迟，并核对 proxy_read_timeout 与 upstream keepalive。",
+      "disclosure": "排查 Kubernetes 网关 502 或发布期断连问题时",
+      "envs": ["linux"],
+      "realms": ["work"],
+      "topics": ["kubernetes", "nginx"],
+      "links": ["nginx-tls-cert-renewal"]
+    },
+    {
+      "id": "nginx-tls-cert-renewal",
+      "title": "边缘网关 TLS 证书自动续期",
+      "summary": "每周日凌晨 04:15 通过 ACME DNS 挑战续签 gateway.example.com 证书。",
+      "content": "边缘 Nginx 网关的 gateway.example.com 通配符 TLS 证书每周日凌晨 04:15 由 ACME DNS 校验脚本自动续期并热重载，剩余有效期不足 14 天时发送告警。",
+      "disclosure": "检查网关 HTTPS 证书到期或 ACME 自动续签时",
+      "envs": ["linux"],
+      "realms": ["work"],
+      "topics": ["tls", "nginx"]
+    },
+    {
+      "id": "k8s-rollout-strategy",
+      "title": "Kubernetes 灰度发布与零停机策略",
+      "summary": "生产统一用 Kubernetes 滚动发布（放弃 Nomad），周五 16:00 后冻结常规上线。",
+      "content": "服务端部署统一选型 Kubernetes Deployment（放弃 Nomad），滚动更新策略固定为 maxUnavailable 0、maxSurge 1。常规业务变更在周五 16:00 之后冻结发布，仅允许紧急故障热修。",
+      "disclosure": "安排生产发布窗口或调整集群滚动策略时",
+      "realms": ["work"],
+      "topics": ["kubernetes", "deploy"]
+    },
+    {
+      "id": "docker-vite-host",
+      "title": "Vite 开发服务器在 Docker 内监听配置",
+      "summary": "容器内启动 Vite 需传 --host 0.0.0.0 并开启轮询监听。",
+      "content": "在 Docker 容器里启动 HarborUI 的 Vite 开发服务器时，必须传 --host 0.0.0.0（否则默认仅绑定容器内 127.0.0.1，宿主机浏览器打不开 5173 端口），跨挂载卷热更新需开启 watch.usePolling。",
+      "disclosure": "在 Docker 容器中调试 Vite 前端开发服务器时",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["vite", "docker"]
+    },
+    {
+      "id": "corp-proxy-pnpm",
+      "title": "内网代理下 pnpm 安装证书配置",
+      "summary": "办公网代理重签 TLS 时通过 NODE_EXTRA_CA_CERTS 注入公司根证书。",
+      "content": "办公网代理会重签出站 TLS 证书，导致 pnpm install 报自签名证书错误。正确做法是将公司根证书路径写入环境变量 NODE_EXTRA_CA_CERTS，不要全局关闭 strict-ssl。",
+      "disclosure": "公司代理环境下 pnpm 或 Node 拉包报 TLS 证书错误时",
+      "envs": ["mac"],
+      "realms": ["work"],
+      "topics": ["pnpm", "network"]
+    },
+    {
+      "id": "oauth-refresh-mutex",
+      "title": "OAuth Token Refresh Race Condition Fix",
+      "summary": "Serialize concurrent OAuth token refresh calls with a shared in-flight promise mutex.",
+      "content": "When multiple parallel API requests receive 401 simultaneously, wrap the OAuth refresh token exchange in an in-flight promise mutex so only one refresh request executes and waiting callers share the new access token.",
+      "disclosure": "When debugging duplicate OAuth token refresh calls or random logouts",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["auth", "oauth"]
+    },
+    {
+      "id": "kafka-orders-partitions",
+      "title": "Kafka Orders Topic Partition Layout",
+      "summary": "Topic orders.created has 12 partitions keyed by merchant_id with 7-day retention.",
+      "content": "The Kafka topic orders.created is provisioned with 12 partitions partitioned by merchant_id and a 7-day log retention window. Consumer group lag above 5000 messages triggers an on-call warning.",
+      "disclosure": "When checking Kafka partition counts, retention, or consumer lag thresholds",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["kafka", "messaging"]
+    },
+    {
+      "id": "webhook-idempotency",
+      "title": "支付回调 Webhook 幂等与重试退避",
+      "summary": "按 event_id 先落去重表再入账，重试间隔 1m/5m/30m/2h，超 24 小时转人工对账。",
+      "content": "外部支付回调 Webhook 处理器必须先在事务内按 event_id 插入幂等去重表再执行入账。失败重试采用指数退避：1m、5m、30m、2h，累计超过 24 小时仍失败则落死信队列并转人工对账。",
+      "disclosure": "设计或排查支付回调重复入账与重试退避策略时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["webhook", "payments"]
+    },
+    {
+      "id": "openapi-sync-rule",
+      "title": "接口变更同步更新 OpenAPI 契约",
+      "summary": "改动 REST 路由入参、状态码或错误码时必须在同一 PR 更新 OpenAPI Schema。",
+      "content": "任何 REST 接口新增字段、调整状态码或更改错误码时，必须在同一个 PR 中同步更新 OpenAPI Schema 并重新生成前端类型定义，防止客户端与服务端契约漂移。",
+      "disclosure": "修改后端 HTTP 路由或接口返回结构时",
+      "realms": ["work"],
+      "topics": ["openapi", "api"]
+    },
+    {
+      "id": "n-plus-one-orders",
+      "title": "Order List N+1 Query Optimization",
+      "summary": "Replaced per-row merchant queries with batched eager loading, cutting p95 to 38ms.",
+      "content": "The order list endpoint previously suffered from an N+1 query by fetching merchant profiles inside a row loop. Switching to batched eager loading with WHERE id = ANY(...) reduced p95 latency from 420ms to 38ms.",
+      "disclosure": "When optimizing order list SQL queries or diagnosing N+1 latency spikes",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["performance", "sql"]
+    },
+    {
+      "id": "graphql-dataloader-batch",
+      "title": "GraphQL DataLoader 批处理边界",
+      "summary": "每个 HTTP 请求必须新建 DataLoader 实例，禁止跨请求复用缓存。",
+      "content": "Kestrel API 的 GraphQL 服务在 context 工厂中为每个 HTTP 请求创建独立的 DataLoader 实例，严禁将 DataLoader 放在模块顶层全局复用，防止跨租户缓存串读。",
+      "disclosure": "排查 GraphQL 批处理缓存污染或编写 resolver context 时",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["graphql", "performance"]
+    },
+    {
+      "id": "ts-strict-style",
+      "title": "TypeScript Coding Style Preferences",
+      "summary": "Use strict mode, noUncheckedIndexedAccess, 2-space indentation, and no semicolons.",
+      "content": "All TypeScript packages enable strict and noUncheckedIndexedAccess in tsconfig. Code formatting uses 2-space indentation, single quotes, trailing commas, and omits semicolons.",
+      "disclosure": "When configuring tsconfig or formatting TypeScript code",
+      "realms": ["work"],
+      "topics": ["typescript", "style"]
+    },
+    {
+      "id": "git-commit-convention",
+      "title": "Git 提交规范与保护分支红线",
+      "summary": "严禁对 main 强推或跳过钩子，提交前必须跑通单测与 lint，PR 仅允许 squash 合并。",
+      "content": "仓库主干 main 受规则集保护，严禁执行 git push --force 或 --no-verify。每次提交前必须先通过单元测试与 lint 检查，所有功能分支统一经 PR 以 squash 方式合入。",
+      "disclosure": "准备提交代码、推送分支或合并 PR 时",
+      "realms": ["work"],
+      "topics": ["git", "workflow"]
+    },
+    {
+      "id": "ci-github-actions-node",
+      "title": "CI Runner Environment and Node Toolchain",
+      "summary": "GitHub Actions uses ubuntu-24.04 with Node 22 LTS; past e2e flakes came from clock drift.",
+      "content": "Continuous integration runs on GitHub Actions ubuntu-24.04 runners with Node 22 LTS and pnpm install --frozen-lockfile. Previous flaky e2e test failures were traced to container clock drift across parallel jobs.",
+      "disclosure": "When debugging GitHub Actions CI failures or Node toolchain mismatches",
+      "realms": ["work"],
+      "topics": ["ci", "nodejs"]
+    },
+    {
+      "id": "node-fake-timers-gotcha",
+      "title": "Jest Fake Timers Pitfall with Native Promises",
+      "summary": "Under Node 22, Jest fake timers stall native Promises unless nextTick is excluded.",
+      "content": "Gotcha: Under Node 22, calling jest.useFakeTimers() without excluding nextTick can stall native Promise microtask chains in async tests. Prefer vi.useFakeTimers() in Vitest or pass doNotFake: ['nextTick'].",
+      "disclosure": "When async unit tests hang under fake timers in Node 22",
+      "realms": ["work"],
+      "topics": ["testing", "vitest"]
+    },
+    {
+      "id": "python-ruff-mypy",
+      "title": "Python Service Lint and Typecheck Setup",
+      "summary": "Python pipelines run ruff check, ruff format, and mypy --strict via uv in pre-commit.",
+      "content": "All Python data pipelines in Kestrel use uv for dependency management and enforce ruff check, ruff format --check, and mypy --strict inside pre-commit hooks before pushing.",
+      "disclosure": "When setting up lint or type checks for Python services",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["python", "lint"]
+    },
+    {
+      "id": "monorepo-pnpm-decision",
+      "title": "Monorepo 工具选型：pnpm Workspaces 替代 Lerna",
+      "summary": "使用 pnpm workspaces 配合 --frozen-lockfile 管理多包依赖，不引入 Lerna。",
+      "content": "多包仓库统一采用 pnpm workspaces 管理内部包引用与过滤构建，CI 阶段强制使用 --frozen-lockfile 保证依赖树可复现，明确不再引入 Lerna。",
+      "disclosure": "规划 monorepo 工具链或调整 workspace 依赖策略时",
+      "realms": ["work"],
+      "topics": ["monorepo", "pnpm"]
+    },
+    {
+      "id": "frontend-vue-spa",
+      "title": "管理控制台前端技术栈约定",
+      "summary": "采用纯 Vue 3 SPA + Vite + TanStack Query，图标本地打包且不请求外部字体。",
+      "content": "HarborUI 管理控制台使用纯 Vue 3 SPA、Vite 构建与 TanStack Query 管理服务端状态，打包产物由后端直接托管；全部图标构建期本地静态注册，严禁请求第三方 CDN 字体。",
+      "disclosure": "开发管理界面页面、引入图标或评估前端依赖时",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["vue", "frontend"]
+    },
+    {
+      "id": "grafana-slo-dashboard",
+      "title": "Grafana 延迟与错误率监控看板",
+      "summary": "核心 SLO 看板追踪 p50/p95/p99，5xx 比例连续 5 分钟超 0.5% 触发告警。",
+      "content": "NebulaPay 核心接口 SLO 看板位于 https://metrics.example.com/d/slo-core，同时展示 p50/p95/p99 响应延迟与错误率；当 5xx 比例连续 5 分钟超过 0.5% 时触发值班告警。",
+      "disclosure": "查看接口 SLO 指标或调整 5xx 告警阈值时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["observability", "grafana"]
+    },
+    {
+      "id": "mac-workstation-proxy",
+      "title": "Mac 开发机本地代理端口约定",
+      "summary": "MacBook 本地 HTTP 代理固定监听 127.0.0.1:7890，通过 HTTP_PROXY 按需开启。",
+      "content": "MacBook 开发机上的本地 HTTP 代理固定监听 127.0.0.1:7890。终端工具只在需要访问海外镜像时显式设置 HTTP_PROXY，不写入全局系统环境变量以免污染内网服务调用。",
+      "disclosure": "在 Mac 开发机配置终端代理或端口时",
+      "envs": ["mac"],
+      "realms": ["work"],
+      "topics": ["mac", "proxy"]
+    },
+    {
+      "id": "linux-build-box-ssh",
+      "title": "Linux 编译机 SSH 跳板与端口转发",
+      "summary": "经 bastion.example.com 跳板访问 builder.example.com，保活设 ServerAliveInterval 30。",
+      "content": "远端 Linux 编译机 builder.example.com 需通过跳板机 bastion.example.com 转发接入，SSH 配置务必加上 ServerAliveInterval 30 与 ServerAliveCountMax 4，防止长时间编译期间会话断开。",
+      "disclosure": "连接远端 Linux 编译机或排查 SSH 超时断线时",
+      "envs": ["linux"],
+      "realms": ["work"],
+      "topics": ["linux", "ssh"]
+    },
+    {
+      "id": "staging-api-endpoints",
+      "title": "预发环境服务地址清单",
+      "summary": "预发账单网关在 staging-api.example.com，回调沙盒在 sandbox-hook.example.com。",
+      "content": "NebulaPay 预发账单网关地址为 https://staging-api.example.com/api，沙盒回调调试台地址为 https://sandbox-hook.example.com，仅允许使用测试商户账号联调，不接生产真实流量。",
+      "disclosure": "查找预发环境接口域名或沙盒调试台地址时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["staging", "endpoints"]
+    },
+    {
+      "id": "user-profile-identity",
+      "title": "个人身份与沟通偏好",
+      "summary": "称呼 Lin Hao（阿浩），时区 Asia/Shanghai，默认偏好简洁直接的中文回复。",
+      "content": "用户称呼为 Lin Hao，中文交流可称阿浩，所在时区为 Asia/Shanghai。日常沟通偏好简洁直接的中文回复，先给结论和关键步骤，不要冗长寒暄或空泛铺垫。",
+      "disclosure": "调整称呼、时区或回复风格偏好时",
+      "realms": ["personal"],
+      "topics": ["profile", "preferences"]
+    },
+    {
+      "id": "coffee-pour-over",
+      "title": "手冲咖啡粉水比与水温笔记",
+      "summary": "浅烘耶加雪菲用 15g 豆配 240ml 水（1:16），水温 92°C，萃取约 2 分 15 秒。",
+      "content": "手冲浅烘埃塞俄比亚耶加雪菲滤杯配方：15g 咖啡豆配 240ml 净水（粉水比 1:16），水温保持 92°C，30g 闷蒸 35 秒后分两段注水，总萃取时间控制在 2 分 15 秒左右。",
+      "disclosure": "冲煮手冲单品咖啡或核对粉水比与水温时",
+      "realms": ["personal"],
+      "topics": ["coffee", "lifestyle"]
+    },
+    {
+      "id": "espresso-grind-setting",
+      "title": "意式浓缩咖啡研磨度记录",
+      "summary": "深烘拼配双份浓缩 18g 粉出 36g 液，磨豆机刻度 2.4，萃取 28 秒。",
+      "content": "家用半自动咖啡机做深烘拼配意式双份浓缩：粉碗装 18g 细粉，磨豆机刻度调到 2.4，9 bar 压力下 28 秒萃出 36g 浓缩液，油脂厚实不发苦。",
+      "disclosure": "调节意式浓缩磨豆机刻度或萃取参数时",
+      "realms": ["personal"],
+      "topics": ["coffee", "lifestyle"]
+    },
+    {
+      "id": "cat-vet-schedule",
+      "title": "橘猫年检与疫苗时间表",
+      "summary": "橘猫年糕每年 10 月中旬在青木宠物医院打猫三联，每月 1 号外驱。",
+      "content": "家里橘猫「年糕」每年 10 月中旬预约青木宠物医院做年度体检并接种猫三联加强针，狂犬疫苗每三年补打一次；日常体外驱虫固定在每月 1 号晚上使用滴剂。",
+      "disclosure": "查询宠物猫咪年检、疫苗或驱虫周期时",
+      "realms": ["personal"],
+      "topics": ["pets", "health"]
+    },
+    {
+      "id": "running-shoe-rotation",
+      "title": "慢跑鞋轮换与里程提醒",
+      "summary": "蓝灰色缓冲慢跑鞋已跑 480 公里，达到 650 公里需更换；雨天换防滑越野鞋。",
+      "content": "日常公路有氧慢跑穿蓝灰色缓震慢跑鞋，目前累计里程已达 480 公里，预计跑到 650 公里中底衰减后更换新鞋；下雨路面湿滑时改穿抓地力更强的防滑越野跑鞋。",
+      "disclosure": "核对跑鞋里程、更换周期或雨天装备选择时",
+      "realms": ["personal"],
+      "topics": ["running", "fitness"]
+    },
+    {
+      "id": "home-nas-backup",
+      "title": "家庭 NAS 照片冷备方案",
+      "summary": "四盘位 NAS（192.0.2.40）RAID 5 存照片，每季度增量加密冷备到异地硬盘并校验。",
+      "content": "客厅四盘位家庭 NAS（内网示例地址 192.0.2.40）采用 RAID 5 集中存放原图与视频。每季度末执行一次增量加密同步到异地移动硬盘并做定期恢复抽样校验，防止单点硬件损坏。",
+      "disclosure": "执行家庭 NAS 照片备份或异地冷备校验时",
+      "realms": ["personal"],
+      "topics": ["nas", "backup"]
+    },
+    {
+      "id": "kyoto-trip-notes",
+      "title": "京都秋季旅行备忘",
+      "summary": "11 月下旬去京都赏枫，优先住三条京阪，提前两周预约岚山小火车与苔寺。",
+      "content": "计划 11 月下旬前往京都赏枫四天，住宿优先选三条京阪站附近方便换乘电车；务必提前两周在线预约岚山小火车车票与西芳寺（苔寺）参观名额。",
+      "disclosure": "规划京都秋季赏枫行程或景点预约时",
+      "realms": ["personal"],
+      "topics": ["travel", "japan"]
+    },
+    {
+      "id": "osaka-food-list",
+      "title": "大阪美食与咖啡店清单",
+      "summary": "大阪停留两天以逛街觅食为主，收藏难波黑门市场烤扇贝与心斋桥手冲吧。",
+      "content": "大阪段行程安排两天，节奏放缓不赶景点，重点放在难波和心斋桥逛街觅食：收藏了黑门市场现烤扇贝、道顿堀老店章鱼烧，以及心斋桥巷子里的自家烘焙手冲吧。",
+      "disclosure": "查看大阪美食收藏或安排逛吃路线时",
+      "realms": ["personal"],
+      "topics": ["travel", "japan"]
+    },
+    {
+      "id": "ergonomic-desk-setup",
+      "title": "书房人体工学桌椅高度记录",
+      "summary": "升降桌坐姿 72.5cm、站姿 109cm，27 寸 4K 显示器缩放 150%。",
+      "content": "书房电动升降桌记忆位设定为坐姿 72.5cm、站姿 109cm；外接 27 寸 4K 显示器系统缩放设为 150%，悬臂支架调至屏幕顶边与平视视线齐平以减少颈椎疲劳。",
+      "disclosure": "调整书房升降桌高度或外接显示器参数时",
+      "realms": ["personal"],
+      "topics": ["desk", "ergonomics"]
+    },
+    {
+      "id": "dietary-allergy-note",
+      "title": "饮食忌口与外卖备注",
+      "summary": "对生花生与腰果轻度过敏，点东南亚菜或拌面须备注免坚果碎。",
+      "content": "个人对生花生与腰果存在轻度过敏反应，点东南亚菜、凉面或沙拉外卖时必须备注不要加坚果碎和花生酱；日常晚餐尽量避开高糖甜点与含咖啡因饮品。",
+      "disclosure": "点餐、选餐厅或安排饮食忌口备注时",
+      "realms": ["personal"],
+      "topics": ["diet", "health"]
+    },
+    {
+      "id": "tax-invoice-header",
+      "title": "报销抬头与电子发票归档规则",
+      "summary": "电子发票统一按 YYYY-MM-用途-金额.pdf 归档，次月 5 号前提交差旅水单。",
+      "content": "公司差旅报销的电子发票统一按 YYYY-MM-用途-金额.pdf 格式命名并存入报销文件夹，高铁电子客票与酒店住宿水单需在次月 5 号前提交财务系统审批。",
+      "disclosure": "整理差旅报销、命名电子发票或核对截止日时",
+      "realms": ["work"],
+      "topics": ["finance", "admin"]
+    },
+    {
+      "id": "home-router-vlan",
+      "title": "家庭旁路由与访客 Wi-Fi 隔离",
+      "summary": "主路由划分访客与物联网 VLAN 20 隔离网段，禁止访问书房 NAS 内网。",
+      "content": "家庭网络在主路由上开启独立访客 SSID 并划分 VLAN 20，所有物联网智能插座、扫地机与摄像头全部划入隔离网段，防火墙规则禁止其访问书房 NAS 所在的受信任内网。",
+      "disclosure": "调整家庭路由器 VLAN 隔离或智能家居入网安全策略时",
+      "envs": ["home-lab"],
+      "realms": ["personal"],
+      "topics": ["network", "home-lab"]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-zh-exact-pool",
+      "category": "zh-exact",
+      "query": "数据库连接池上限",
+      "expectedIds": ["db-pool-billing"]
+    },
+    {
+      "id": "q-zh-exact-lock",
+      "category": "zh-exact",
+      "query": "分布式锁过期时间",
+      "expectedIds": ["redis-lock-ttl"]
+    },
+    {
+      "id": "q-zh-exact-cat",
+      "category": "zh-exact",
+      "query": "橘猫年糕疫苗时间",
+      "expectedIds": ["cat-vet-schedule"]
+    },
+    {
+      "id": "q-zh-exact-allergy",
+      "category": "zh-exact",
+      "query": "花生腰果过敏忌口",
+      "expectedIds": ["dietary-allergy-note"]
+    },
+    {
+      "id": "q-zh-exact-invoice",
+      "category": "zh-exact",
+      "query": "电子发票归档命名规则",
+      "expectedIds": ["tax-invoice-header"]
+    },
+    {
+      "id": "q-zh-exact-desk",
+      "category": "zh-exact",
+      "query": "升降桌坐姿站姿高度",
+      "expectedIds": ["ergonomic-desk-setup"]
+    },
+    {
+      "id": "q-zh-para-no-friday",
+      "category": "zh-paraphrase",
+      "query": "周末前一天能不能发版上线",
+      "expectedIds": ["k8s-rollout-strategy"]
+    },
+    {
+      "id": "q-zh-para-concise",
+      "category": "zh-paraphrase",
+      "query": "平时沟通希望回答简短还是详细",
+      "expectedIds": ["user-profile-identity"]
+    },
+    {
+      "id": "q-zh-para-shoe",
+      "category": "zh-paraphrase",
+      "query": "跑步的鞋什么时候该淘汰换新",
+      "expectedIds": ["running-shoe-rotation"]
+    },
+    {
+      "id": "q-zh-para-iot",
+      "category": "zh-paraphrase",
+      "query": "家里的扫地机和插座怎么跟 NAS 分网段",
+      "expectedIds": ["home-router-vlan"]
+    },
+    {
+      "id": "q-zh-para-zero-lock",
+      "category": "zh-paraphrase",
+      "query": "线上给大表建索引怎么防止把写流量堵住",
+      "expectedIds": ["db-migration-index"]
+    },
+    {
+      "id": "q-en-term-oauth",
+      "category": "en-term",
+      "query": "OAuth token refresh race condition mutex",
+      "expectedIds": ["oauth-refresh-mutex"]
+    },
+    {
+      "id": "q-en-term-kafka",
+      "category": "en-term",
+      "query": "Kafka orders.created partitions retention",
+      "expectedIds": ["kafka-orders-partitions"]
+    },
+    {
+      "id": "q-en-term-nplus1",
+      "category": "en-term",
+      "query": "N+1 query eager loading order list latency",
+      "expectedIds": ["n-plus-one-orders"]
+    },
+    {
+      "id": "q-en-term-timers",
+      "category": "en-term",
+      "query": "Jest fake timers native Promise Node 22",
+      "expectedIds": ["node-fake-timers-gotcha"]
+    },
+    {
+      "id": "q-en-term-python",
+      "category": "en-term",
+      "query": "Python ruff mypy strict pre-commit",
+      "expectedIds": ["python-ruff-mypy"]
+    },
+    {
+      "id": "q-mixed-nginx-502",
+      "category": "zh-en-mixed",
+      "query": "Nginx Ingress 502 优雅停机排查",
+      "expectedIds": ["nginx-ingress-502"]
+    },
+    {
+      "id": "q-mixed-redis-leak",
+      "category": "zh-en-mixed",
+      "query": "Redis 连接池泄漏 client.release",
+      "expectedIds": ["redis-pool-leak"]
+    },
+    {
+      "id": "q-mixed-vite-docker",
+      "category": "zh-en-mixed",
+      "query": "Docker 里启动 Vite --host 监听",
+      "expectedIds": ["docker-vite-host"]
+    },
+    {
+      "id": "q-mixed-pnpm-proxy",
+      "category": "zh-en-mixed",
+      "query": "公司代理 pnpm NODE_EXTRA_CA_CERTS 证书",
+      "expectedIds": ["corp-proxy-pnpm"]
+    },
+    {
+      "id": "q-mixed-openapi",
+      "category": "zh-en-mixed",
+      "query": "REST 接口变更同步 OpenAPI Schema",
+      "expectedIds": ["openapi-sync-rule"]
+    },
+    {
+      "id": "q-mixed-sqlite-wal",
+      "category": "zh-en-mixed",
+      "query": "SQLite WAL 模式 SQLITE_BUSY 并发",
+      "expectedIds": ["sqlite-wal-checkpoint"]
+    },
+    {
+      "id": "q-confuse-redis-session",
+      "category": "confusable-distractor",
+      "query": "会话缓存为什么选 Redis 不用 Memcached",
+      "expectedIds": ["redis-session-store"]
+    },
+    {
+      "id": "q-confuse-coffee-pourover",
+      "category": "confusable-distractor",
+      "query": "耶加雪菲手冲粉水比和水温",
+      "expectedIds": ["coffee-pour-over"]
+    },
+    {
+      "id": "q-confuse-coffee-espresso",
+      "category": "confusable-distractor",
+      "query": "意式浓缩双份磨豆机刻度",
+      "expectedIds": ["espresso-grind-setting"]
+    },
+    {
+      "id": "q-confuse-nas-backup",
+      "category": "confusable-distractor",
+      "query": "家庭照片 NAS 冷备怎么同步",
+      "expectedIds": ["home-nas-backup"]
+    },
+    {
+      "id": "q-confuse-japan-kyoto",
+      "category": "confusable-distractor",
+      "query": "京都赏枫预约岚山小火车",
+      "expectedIds": ["kyoto-trip-notes"]
+    },
+    {
+      "id": "q-longtail-webhook-backoff",
+      "category": "long-tail-detail",
+      "query": "回调重试 30m 2h 超过 24 小时人工对账",
+      "expectedIds": ["webhook-idempotency"]
+    },
+    {
+      "id": "q-longtail-ssh-keepalive",
+      "category": "long-tail-detail",
+      "query": "ServerAliveInterval 30 编译机跳板机",
+      "expectedIds": ["linux-build-box-ssh"]
+    },
+    {
+      "id": "q-longtail-mac-port",
+      "category": "long-tail-detail",
+      "query": "127.0.0.1:7890 MacBook HTTP_PROXY",
+      "expectedIds": ["mac-workstation-proxy"]
+    },
+    {
+      "id": "q-longtail-grafana-slo",
+      "category": "long-tail-detail",
+      "query": "5xx 比例连续 5 分钟超 0.5% 告警",
+      "expectedIds": ["grafana-slo-dashboard"]
+    },
+    {
+      "id": "q-longtail-multi-backup",
+      "category": "long-tail-detail",
+      "query": "定期备份与恢复校验方案",
+      "expectedIds": ["db-backup-verify", "home-nas-backup"]
+    }
+  ],
+  "offTopicQueries": [
+    {
+      "id": "q-offtopic-quantum",
+      "query": "量子纠缠门电路退相干保真度"
+    },
+    {
+      "id": "q-offtopic-penguin",
+      "query": "南极帝企鹅冬季孵卵育雏习性"
+    },
+    {
+      "id": "q-offtopic-bach",
+      "query": "古典钢琴赋格对位复调演奏技巧"
+    },
+    {
+      "id": "q-offtopic-crispr",
+      "query": "CRISPR Cas9 gene editing ribonucleoprotein"
+    },
+    {
+      "id": "q-offtopic-mars",
+      "query": "Mars rover radioisotope thermoelectric generator"
+    }
+  ]
+}
