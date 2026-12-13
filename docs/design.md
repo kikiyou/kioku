@@ -117,6 +117,8 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 **精确字面匹配与分页（`exactSearchEntries`，`mode: "exact"`）**：`POST /v1/recall` 与 MCP `kioku_search` 亦支持确定性字面子串检索，供排查短 ID、域名、IP、代码符号或待下线旧词使用。在 `readableEntrySql` 与 `kind = 'entry'` 边界内，对 `short_id`、`title`、`summary`、`disclosure`、`content` 执行大小写不敏感的转义 `ILIKE` 匹配（`escapeLike` 转义 `\`/`%`/`_`；纯 ASCII 查询至少 2 个字符，非 ASCII 单字放行）；传入的 `env`/`realm`/`project`/`runtime` 按标签交集精确过滤（规范化为空时返回 400）。结果按命中层级（`short_id` 精确命中 > `short_id`/`title` 命中 > 其余字段）与 `updated_at DESC, id DESC` 稳定排序，单条附带以命中词为中心的单行摘录 `snippet`（`via: ['exact']`），支持 `limit`（1–50，默认 10）与 `offset`（`0–5000`，仅 `exact` 允许，`hybrid` 传 `offset > 0` 返回 400）分页，返回 `{ mode: 'exact', total, offset, candidates }`（MCP 文本输出在 `offset + candidates.length < total` 且下一页偏移不超过 5,000 时提示继续翻页，超出上限时提示收窄检索词或筛选条件）。
 
+**检索回归评测集**：`apps/server/src/recall/__tests__/fixtures/retrievalEvalCorpus.json` 维护中英混合固定评测语料，`retrievalEvalMetrics.ts` 与 `retrievalEvalMetrics.test.ts` 提供 Hit@1 / Hit@3 / MRR / Recall@5 指标与语料校验，`retrievalEval.int.test.ts` 在真实 PostgreSQL（`pgvector` + `zhparser`）下对纯全文与混合召回执行回归门禁。
+
 ## 5. 托管凭据与加密（独立正交模块）
 
 - **记忆与凭据彻底解耦**：`entries` 表不设机密加密列，`memory/` 与 `credential/` 零互相依赖（不再维护 `{{cred:...}}` 占位符解析或记忆反查）；记忆正文仅以自然语言记录服务地址、端口与账号角色，秘密统一放独立凭据库。管理界面编辑器经 `apps/web/src/secretHint.ts`（`findSecretMatches`）在本地检测常见明文前缀（私钥块、AWS、GitHub、Slack、OpenAI、Anthropic、Kioku 密钥），仅轻量提醒、不阻断保存。
