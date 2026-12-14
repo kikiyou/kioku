@@ -2,7 +2,7 @@ import { CreateEntryRequest } from '@kioku/contracts'
 
 import { EMBEDDING_DIMENSIONS } from '../../db/schema'
 
-export const RETRIEVAL_QUERY_CATEGORIES = [
+export const CORE_RETRIEVAL_QUERY_CATEGORIES = [
   'zh-exact',
   'zh-paraphrase',
   'en-term',
@@ -11,6 +11,20 @@ export const RETRIEVAL_QUERY_CATEGORIES = [
   'long-tail-detail',
 ] as const
 
+export const EXTENDED_RETRIEVAL_QUERY_CATEGORIES = [
+  'multi-answer',
+  'near-duplicate',
+  'wiki-link',
+  'scene-conflict',
+] as const
+
+export const RETRIEVAL_QUERY_CATEGORIES = [
+  ...CORE_RETRIEVAL_QUERY_CATEGORIES,
+  ...EXTENDED_RETRIEVAL_QUERY_CATEGORIES,
+] as const
+
+export type CoreRetrievalQueryCategory = (typeof CORE_RETRIEVAL_QUERY_CATEGORIES)[number]
+export type ExtendedRetrievalQueryCategory = (typeof EXTENDED_RETRIEVAL_QUERY_CATEGORIES)[number]
 export type RetrievalQueryCategory = (typeof RETRIEVAL_QUERY_CATEGORIES)[number]
 
 const VALID_QUERY_CATEGORIES = new Set<string>(RETRIEVAL_QUERY_CATEGORIES)
@@ -30,11 +44,24 @@ export interface RetrievalCorpusEntry {
   links?: string[]
 }
 
+export interface RetrievalQueryFocus {
+  envs?: string[]
+  realms?: string[]
+  projects?: string[]
+  runtimes?: string[]
+}
+
 export interface RetrievalQueryCase {
   id: string
   category: RetrievalQueryCategory
   query: string
   expectedIds: string[]
+  focus?: RetrievalQueryFocus
+  nearDuplicateClusterIds?: string[]
+  distinctAspectId?: string
+  directHitIds?: string[]
+  linkTargetIds?: string[]
+  conflictDistractorIds?: string[]
 }
 
 export interface OffTopicQueryCase {
@@ -66,6 +93,7 @@ export interface QueryEvalDetail {
   hit3: number
   rr: number
   recall5: number
+  completeAt5: number
   missedExpectedAt5: readonly string[]
 }
 
@@ -75,6 +103,7 @@ export interface CategoryMetricsSummary {
   hit3: number
   mrr: number
   recall5: number
+  completeAt5: number
 }
 
 export interface RetrievalEvalSummary {
@@ -83,10 +112,101 @@ export interface RetrievalEvalSummary {
   hit3: number
   mrr: number
   recall5: number
+  completeAt5: number
   byCategory: Record<RetrievalQueryCategory, CategoryMetricsSummary>
   perQuery: readonly QueryEvalDetail[]
   missesTop3: readonly QueryEvalDetail[]
   missesTop5: readonly QueryEvalDetail[]
+}
+
+export interface NearDuplicateQueryDetail {
+  queryId: string
+  query: string
+  clusterSize: number
+  top5Count: number
+  clusterHitsAt5: number
+  // 冗余占位率：Top-5 返回结果中近义簇条目的占比（top5 为空时为 0）
+  clusterOccupancyAt5: number
+  // 超额冗余率：保留 1 条簇代表后，其余近义重复条目占 Top-5 的比例
+  excessRedundancyAt5: number
+  clusterHitAt5: number
+  clusterFullAt5: number
+  distinctAspectId: string
+  distinctRank: number | null
+  distinctRankAt10: number | null
+  distinctHitAt5: number
+  distinctHitAt10: number
+  top5: readonly RankedRetrievalHit[]
+}
+
+export interface NearDuplicateMetricsSummary {
+  total: number
+  clusterHitAt5Rate: number
+  clusterOccupancyAt5: number
+  excessRedundancyAt5: number
+  clusterFullAt5Rate: number
+  distinctHitAt5Rate: number
+  distinctHitAt10Rate: number
+  distinctSqueezedOutRate: number
+  perQuery: readonly NearDuplicateQueryDetail[]
+}
+
+export interface WikiLinkQueryDetail {
+  queryId: string
+  query: string
+  directHitIds: readonly string[]
+  linkTargetIds: readonly string[]
+  directTop1: number
+  directAboveLink: number
+  linkTargetReachRate: number
+  baselineLeakedTargets: readonly string[]
+  top5: readonly RankedRetrievalHit[]
+}
+
+export interface WikiLinkMetricsSummary {
+  total: number
+  hit1: number
+  hit3: number
+  mrr: number
+  recall5: number
+  completeAt5: number
+  directTop1Rate: number
+  directAboveLinkRate: number
+  linkTargetReachRate: number
+  baselineLeakCount: number
+  perQuery: readonly WikiLinkQueryDetail[]
+}
+
+export interface SceneConflictQueryDetail {
+  queryId: string
+  query: string
+  expectedIds: readonly string[]
+  conflictDistractorIds: readonly string[]
+  targetRank: number | null
+  bestConflictRank: number | null
+  targetOutranksConflict: number
+  top5: readonly RankedRetrievalHit[]
+}
+
+export interface SceneConflictNeutralDetail {
+  query: string
+  pairIds: readonly string[]
+  bothRetained: number
+  missingIds: readonly string[]
+  top5: readonly RankedRetrievalHit[]
+}
+
+export interface SceneConflictMetricsSummary {
+  total: number
+  hit1: number
+  hit3: number
+  mrr: number
+  recall5: number
+  targetOutranksConflictRate: number
+  neutralPairTotal: number
+  neutralBothRetainedRate: number
+  perQuery: readonly SceneConflictQueryDetail[]
+  neutralChecks: readonly SceneConflictNeutralDetail[]
 }
 
 export interface RetrievalThresholds {
@@ -94,6 +214,32 @@ export interface RetrievalThresholds {
   hit3: number
   mrr: number
   recall5: number
+}
+
+function dedupeTopK(
+  rankedHits: readonly RankedRetrievalHit[],
+  limit: number,
+): RankedRetrievalHit[] {
+  const deduped: RankedRetrievalHit[] = []
+  const seen = new Set<string>()
+  for (const hit of rankedHits) {
+    if (seen.has(hit.corpusId)) continue
+    seen.add(hit.corpusId)
+    deduped.push(hit)
+    if (deduped.length >= limit) break
+  }
+  return deduped
+}
+
+function dedupeTop5(rankedHits: readonly RankedRetrievalHit[]): RankedRetrievalHit[] {
+  return dedupeTopK(rankedHits, 5)
+}
+
+function hasFocusSignal(focus: RetrievalQueryFocus | undefined): boolean {
+  if (!focus) return false
+  return Boolean(
+    focus.envs?.length || focus.realms?.length || focus.projects?.length || focus.runtimes?.length,
+  )
 }
 
 export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
@@ -131,6 +277,16 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
     }
   }
 
+  const undirectedEdges = new Map<string, Set<string>>()
+  const connect = (a: string, b: string) => {
+    let setA = undirectedEdges.get(a)
+    if (!setA) {
+      setA = new Set()
+      undirectedEdges.set(a, setA)
+    }
+    setA.add(b)
+  }
+
   for (const entry of corpus.entries) {
     const seenLinks = new Set<string>()
     for (const targetId of entry.links ?? []) {
@@ -144,6 +300,10 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
         errors.push(`词条 ${entry.id} 存在重复双链目标：${targetId}`)
       }
       seenLinks.add(targetId)
+      if (entryIds.has(targetId) && targetId !== entry.id) {
+        connect(entry.id, targetId)
+        connect(targetId, entry.id)
+      }
     }
   }
 
@@ -181,6 +341,99 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
       }
       seenExpected.add(expectedId)
     }
+
+    if (q.focus) {
+      for (const dim of ['envs', 'realms', 'projects', 'runtimes'] as const) {
+        const vals = q.focus[dim]
+        if (vals?.some((v) => !v.trim())) {
+          errors.push(`查询用例 ${q.id} 的 focus.${dim} 包含空值`)
+        }
+      }
+    }
+
+    if (q.category === 'multi-answer' && q.expectedIds.length < 2) {
+      errors.push(`多答案查询 ${q.id} 至少应包含 2 个 expectedIds`)
+    }
+
+    if (q.category === 'near-duplicate') {
+      const cluster = q.nearDuplicateClusterIds ?? []
+      if (cluster.length < 3) {
+        errors.push(`近重复查询 ${q.id} 至少应包含 3 条 nearDuplicateClusterIds`)
+      }
+      const seenCluster = new Set<string>()
+      for (const cid of cluster) {
+        if (!entryIds.has(cid)) {
+          errors.push(`近重复查询 ${q.id} 引用了不存在的簇词条：${cid}`)
+        }
+        if (seenCluster.has(cid)) {
+          errors.push(`近重复查询 ${q.id} 存在重复的簇词条：${cid}`)
+        }
+        seenCluster.add(cid)
+      }
+      if (!q.distinctAspectId || !entryIds.has(q.distinctAspectId)) {
+        errors.push(`近重复查询 ${q.id} 缺少有效的 distinctAspectId`)
+      } else {
+        if (seenCluster.has(q.distinctAspectId)) {
+          errors.push(`近重复查询 ${q.id} 的 distinctAspectId 不能属于近义簇`)
+        }
+        if (!seenExpected.has(q.distinctAspectId)) {
+          errors.push(`近重复查询 ${q.id} 的 expectedIds 必须包含 distinctAspectId`)
+        }
+      }
+    }
+
+    if (q.category === 'wiki-link') {
+      const directIds = q.directHitIds ?? []
+      const targetIds = q.linkTargetIds ?? []
+      if (!directIds.length) {
+        errors.push(`双链查询 ${q.id} 缺少 directHitIds`)
+      }
+      if (!targetIds.length) {
+        errors.push(`双链查询 ${q.id} 缺少 linkTargetIds`)
+      }
+      const directSet = new Set(directIds)
+      for (const id of directIds) {
+        if (!entryIds.has(id)) {
+          errors.push(`双链查询 ${q.id} 的 directHitId 不存在：${id}`)
+        }
+        if (!seenExpected.has(id)) {
+          errors.push(`双链查询 ${q.id} 的 directHitId 未包含在 expectedIds 中：${id}`)
+        }
+      }
+      for (const id of targetIds) {
+        if (!entryIds.has(id)) {
+          errors.push(`双链查询 ${q.id} 的 linkTargetId 不存在：${id}`)
+        }
+        if (directSet.has(id)) {
+          errors.push(`双链查询 ${q.id} 的 linkTargetId 与 directHitIds 重叠：${id}`)
+        }
+        if (!seenExpected.has(id)) {
+          errors.push(`双链查询 ${q.id} 的 linkTargetId 未包含在 expectedIds 中：${id}`)
+        }
+        const linkedToDirect = directIds.some((d) => undirectedEdges.get(d)?.has(id))
+        if (entryIds.has(id) && directIds.length > 0 && !linkedToDirect) {
+          errors.push(`双链查询 ${q.id} 的目标 ${id} 与 directHitIds 不存在一跳双链关系`)
+        }
+      }
+    }
+
+    if (q.category === 'scene-conflict') {
+      if (!hasFocusSignal(q.focus)) {
+        errors.push(`场景冲突查询 ${q.id} 必须指定非空 focus 场景信号`)
+      }
+      const distractors = q.conflictDistractorIds ?? []
+      if (!distractors.length) {
+        errors.push(`场景冲突查询 ${q.id} 缺少 conflictDistractorIds`)
+      }
+      for (const id of distractors) {
+        if (!entryIds.has(id)) {
+          errors.push(`场景冲突查询 ${q.id} 的 conflictDistractorId 不存在：${id}`)
+        }
+        if (seenExpected.has(id)) {
+          errors.push(`场景冲突查询 ${q.id} 的 conflictDistractorId 与 expectedIds 重叠：${id}`)
+        }
+      }
+    }
   }
 
   for (const cat of RETRIEVAL_QUERY_CATEGORIES) {
@@ -209,20 +462,13 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
   return errors
 }
 
-// 按 Top 5 截断计算单条查询的 Hit@1、Hit@3、RR@5 与 Recall@5
+// 按 Top 5 截断计算单条查询的 Hit@1、Hit@3、RR@5、Recall@5 与完整命中（Complete@5）
 export function evaluateQueryCase(
   queryCase: RetrievalQueryCase,
   rankedHits: readonly RankedRetrievalHit[],
 ): QueryEvalDetail {
   const expectedSet = new Set(queryCase.expectedIds)
-  const deduped: RankedRetrievalHit[] = []
-  const seen = new Set<string>()
-  for (const hit of rankedHits) {
-    if (seen.has(hit.corpusId)) continue
-    seen.add(hit.corpusId)
-    deduped.push(hit)
-    if (deduped.length >= 5) break
-  }
+  const deduped = dedupeTop5(rankedHits)
 
   let firstHitRank: number | null = null
   const matchedAt5 = new Set<string>()
@@ -239,6 +485,7 @@ export function evaluateQueryCase(
   const rr = firstHitRank !== null ? 1 / firstHitRank : 0
   const recall5 = expectedSet.size > 0 ? matchedAt5.size / expectedSet.size : 0
   const missedExpectedAt5 = [...expectedSet].filter((id) => !matchedAt5.has(id))
+  const completeAt5 = expectedSet.size > 0 && missedExpectedAt5.length === 0 ? 1 : 0
 
   return {
     queryId: queryCase.id,
@@ -251,6 +498,7 @@ export function evaluateQueryCase(
     hit3,
     rr,
     recall5,
+    completeAt5,
     missedExpectedAt5,
   }
 }
@@ -276,6 +524,7 @@ export function evaluateRetrievalRun(
           hit3: count > 0 ? subset.reduce((s, d) => s + d.hit3, 0) / count : 0,
           mrr: count > 0 ? subset.reduce((s, d) => s + d.rr, 0) / count : 0,
           recall5: count > 0 ? subset.reduce((s, d) => s + d.recall5, 0) / count : 0,
+          completeAt5: count > 0 ? subset.reduce((s, d) => s + d.completeAt5, 0) / count : 0,
         },
       ]
     }),
@@ -287,10 +536,249 @@ export function evaluateRetrievalRun(
     hit3: mean((d) => d.hit3),
     mrr: mean((d) => d.rr),
     recall5: mean((d) => d.recall5),
+    completeAt5: mean((d) => d.completeAt5),
     byCategory,
     perQuery,
     missesTop3: perQuery.filter((d) => d.hit3 === 0),
     missesTop5: perQuery.filter((d) => d.missedExpectedAt5.length > 0),
+  }
+}
+
+// 近重复切片冗余与挤出度量：计算 Top-5 近义簇占位率、超额冗余率、簇占满率与不同侧面挤出率
+export function evaluateNearDuplicateSlice(
+  queries: readonly RetrievalQueryCase[],
+  resultsByQueryId: ReadonlyMap<string, readonly RankedRetrievalHit[]>,
+): NearDuplicateMetricsSummary {
+  const ndQueries = queries.filter((q) => q.category === 'near-duplicate')
+  const perQuery: NearDuplicateQueryDetail[] = ndQueries.map((q) => {
+    const clusterSet = new Set(q.nearDuplicateClusterIds ?? [])
+    const distinctAspectId = q.distinctAspectId ?? q.expectedIds[0] ?? ''
+    const top10 = dedupeTopK(resultsByQueryId.get(q.id) ?? [], 10)
+    const top5 = top10.slice(0, 5)
+
+    let clusterHitsAt5 = 0
+    let distinctRank: number | null = null
+    let distinctRankAt10: number | null = null
+    for (let i = 0; i < top10.length; i++) {
+      const id = top10[i]!.corpusId
+      if (i < 5 && clusterSet.has(id)) clusterHitsAt5 += 1
+      if (id === distinctAspectId && distinctRankAt10 === null) {
+        distinctRankAt10 = i + 1
+        if (i < 5) distinctRank = i + 1
+      }
+    }
+
+    const denom = top5.length
+    const clusterOccupancyAt5 = denom > 0 ? clusterHitsAt5 / denom : 0
+    const excessRedundancyAt5 = denom > 0 ? Math.max(0, clusterHitsAt5 - 1) / denom : 0
+    const clusterHitAt5 = clusterHitsAt5 > 0 ? 1 : 0
+    const clusterFullAt5 = top5.length >= 5 && clusterHitsAt5 >= 5 ? 1 : 0
+    const distinctHitAt5 = distinctRank !== null ? 1 : 0
+    const distinctHitAt10 = distinctRankAt10 !== null ? 1 : 0
+
+    return {
+      queryId: q.id,
+      query: q.query,
+      clusterSize: clusterSet.size,
+      top5Count: top5.length,
+      clusterHitsAt5,
+      clusterOccupancyAt5,
+      excessRedundancyAt5,
+      clusterHitAt5,
+      clusterFullAt5,
+      distinctAspectId,
+      distinctRank,
+      distinctRankAt10,
+      distinctHitAt5,
+      distinctHitAt10,
+      top5,
+    }
+  })
+
+  const total = perQuery.length
+  const mean = (pick: (d: NearDuplicateQueryDetail) => number) =>
+    total > 0 ? perQuery.reduce((sum, item) => sum + pick(item), 0) / total : 0
+  const distinctHitAt5Rate = mean((d) => d.distinctHitAt5)
+
+  return {
+    total,
+    clusterHitAt5Rate: mean((d) => d.clusterHitAt5),
+    clusterOccupancyAt5: mean((d) => d.clusterOccupancyAt5),
+    excessRedundancyAt5: mean((d) => d.excessRedundancyAt5),
+    clusterFullAt5Rate: mean((d) => d.clusterFullAt5),
+    distinctHitAt5Rate,
+    distinctHitAt10Rate: mean((d) => d.distinctHitAt10),
+    distinctSqueezedOutRate: total > 0 ? 1 - distinctHitAt5Rate : 0,
+    perQuery,
+  }
+}
+
+// 双链切片度量：核验链接目标可达性与扩散不淹没直接命中（支持对照 includeLinks=false 基线）
+export function evaluateWikiLinkSlice(
+  queries: readonly RetrievalQueryCase[],
+  withLinksByQueryId: ReadonlyMap<string, readonly RankedRetrievalHit[]>,
+  withoutLinksByQueryId?: ReadonlyMap<string, readonly RankedRetrievalHit[]>,
+): WikiLinkMetricsSummary {
+  const linkQueries = queries.filter((q) => q.category === 'wiki-link')
+  const base = evaluateRetrievalRun(linkQueries, withLinksByQueryId)
+
+  const perQuery: WikiLinkQueryDetail[] = linkQueries.map((q) => {
+    const directIds = q.directHitIds ?? []
+    const targetIds = q.linkTargetIds ?? []
+    const directSet = new Set(directIds)
+    const targetSet = new Set(targetIds)
+    const top5 = dedupeTop5(withLinksByQueryId.get(q.id) ?? [])
+
+    const directTop1 = top5[0] && directSet.has(top5[0].corpusId) ? 1 : 0
+    let maxDirectRank = 0
+    let directMatchedCount = 0
+    let minLinkOnlyTargetRank = Number.POSITIVE_INFINITY
+    let reachedTargets = 0
+
+    for (let i = 0; i < top5.length; i++) {
+      const hit = top5[i]!
+      const rank = i + 1
+      if (directSet.has(hit.corpusId)) {
+        directMatchedCount += 1
+        if (rank > maxDirectRank) maxDirectRank = rank
+      }
+      if (targetSet.has(hit.corpusId)) {
+        if (hit.via?.includes('link')) reachedTargets += 1
+        if (rank < minLinkOnlyTargetRank) minLinkOnlyTargetRank = rank
+      }
+    }
+
+    const directAboveLink =
+      directMatchedCount === directIds.length &&
+      directMatchedCount > 0 &&
+      maxDirectRank < minLinkOnlyTargetRank
+        ? 1
+        : 0
+    const linkTargetReachRate = targetIds.length > 0 ? reachedTargets / targetIds.length : 0
+
+    const baselineTop5 = withoutLinksByQueryId
+      ? dedupeTop5(withoutLinksByQueryId.get(q.id) ?? [])
+      : []
+    const baselineIds = new Set(baselineTop5.map((h) => h.corpusId))
+    const baselineLeakedTargets = targetIds.filter((id) => baselineIds.has(id))
+
+    return {
+      queryId: q.id,
+      query: q.query,
+      directHitIds: directIds,
+      linkTargetIds: targetIds,
+      directTop1,
+      directAboveLink,
+      linkTargetReachRate,
+      baselineLeakedTargets,
+      top5,
+    }
+  })
+
+  const total = perQuery.length
+  const mean = (pick: (d: WikiLinkQueryDetail) => number) =>
+    total > 0 ? perQuery.reduce((sum, item) => sum + pick(item), 0) / total : 0
+
+  return {
+    total,
+    hit1: base.hit1,
+    hit3: base.hit3,
+    mrr: base.mrr,
+    recall5: base.recall5,
+    completeAt5: base.completeAt5,
+    directTop1Rate: mean((d) => d.directTop1),
+    directAboveLinkRate: mean((d) => d.directAboveLink),
+    linkTargetReachRate: mean((d) => d.linkTargetReachRate),
+    baselineLeakCount: perQuery.reduce((sum, d) => sum + d.baselineLeakedTargets.length, 0),
+    perQuery,
+  }
+}
+
+// 场景冲突切片度量：有信号时目标压过冲突条目，无信号时同查询成对条目均不被误伤
+export function evaluateSceneConflictSlice(
+  queries: readonly RetrievalQueryCase[],
+  focusedResultsByQueryId: ReadonlyMap<string, readonly RankedRetrievalHit[]>,
+  neutralResultsByQueryText?: ReadonlyMap<string, readonly RankedRetrievalHit[]>,
+): SceneConflictMetricsSummary {
+  const sceneQueries = queries.filter((q) => q.category === 'scene-conflict')
+  const base = evaluateRetrievalRun(sceneQueries, focusedResultsByQueryId)
+
+  const perQuery: SceneConflictQueryDetail[] = sceneQueries.map((q) => {
+    const expectedSet = new Set(q.expectedIds)
+    const conflictSet = new Set(q.conflictDistractorIds ?? [])
+    const top5 = dedupeTop5(focusedResultsByQueryId.get(q.id) ?? [])
+
+    let targetRank: number | null = null
+    let bestConflictRank: number | null = null
+    for (let i = 0; i < top5.length; i++) {
+      const id = top5[i]!.corpusId
+      if (expectedSet.has(id) && targetRank === null) targetRank = i + 1
+      if (conflictSet.has(id) && bestConflictRank === null) bestConflictRank = i + 1
+    }
+
+    const targetOutranksConflict =
+      targetRank !== null && (bestConflictRank === null || targetRank < bestConflictRank) ? 1 : 0
+
+    return {
+      queryId: q.id,
+      query: q.query,
+      expectedIds: q.expectedIds,
+      conflictDistractorIds: q.conflictDistractorIds ?? [],
+      targetRank,
+      bestConflictRank,
+      targetOutranksConflict,
+      top5,
+    }
+  })
+
+  const neutralChecks: SceneConflictNeutralDetail[] = []
+  if (neutralResultsByQueryText) {
+    const pairIdsByQuery = new Map<string, Set<string>>()
+    for (const q of sceneQueries) {
+      let set = pairIdsByQuery.get(q.query)
+      if (!set) {
+        set = new Set<string>()
+        pairIdsByQuery.set(q.query, set)
+      }
+      for (const id of q.expectedIds) set.add(id)
+      for (const id of q.conflictDistractorIds ?? []) set.add(id)
+    }
+
+    for (const [queryText, idSet] of pairIdsByQuery.entries()) {
+      const pairIds = [...idSet]
+      const top5 = dedupeTop5(neutralResultsByQueryText.get(queryText) ?? [])
+      const hitIds = new Set(top5.map((h) => h.corpusId))
+      const missingIds = pairIds.filter((id) => !hitIds.has(id))
+      neutralChecks.push({
+        query: queryText,
+        pairIds,
+        bothRetained: missingIds.length === 0 && pairIds.length >= 2 ? 1 : 0,
+        missingIds,
+        top5,
+      })
+    }
+  }
+
+  const total = perQuery.length
+  const targetOutranksConflictRate =
+    total > 0 ? perQuery.reduce((sum, d) => sum + d.targetOutranksConflict, 0) / total : 0
+  const neutralPairTotal = neutralChecks.length
+  const neutralBothRetainedRate =
+    neutralPairTotal > 0
+      ? neutralChecks.reduce((sum, d) => sum + d.bothRetained, 0) / neutralPairTotal
+      : 0
+
+  return {
+    total,
+    hit1: base.hit1,
+    hit3: base.hit3,
+    mrr: base.mrr,
+    recall5: base.recall5,
+    targetOutranksConflictRate,
+    neutralPairTotal,
+    neutralBothRetainedRate,
+    perQuery,
+    neutralChecks,
   }
 }
 
@@ -300,12 +788,13 @@ function floorWithMargin(value: number, margin = 0.05): number {
 
 export function formatEvalReport(label: string, summary: RetrievalEvalSummary): string {
   const lines: string[] = [
-    `[retrieval-eval:${label}] queries=${summary.total} Hit@1=${summary.hit1.toFixed(3)} Hit@3=${summary.hit3.toFixed(3)} MRR@5=${summary.mrr.toFixed(3)} Recall@5=${summary.recall5.toFixed(3)} miss@3=${summary.missesTop3.length} miss@5=${summary.missesTop5.length}`,
+    `[retrieval-eval:${label}] queries=${summary.total} Hit@1=${summary.hit1.toFixed(3)} Hit@3=${summary.hit3.toFixed(3)} MRR@5=${summary.mrr.toFixed(3)} Recall@5=${summary.recall5.toFixed(3)} Complete@5=${summary.completeAt5.toFixed(3)} miss@3=${summary.missesTop3.length} miss@5=${summary.missesTop5.length}`,
   ]
   for (const category of RETRIEVAL_QUERY_CATEGORIES) {
     const cat = summary.byCategory[category]
+    if (cat.total === 0) continue
     lines.push(
-      `  - ${category.padEnd(21)} n=${String(cat.total).padStart(2)} Hit@1=${cat.hit1.toFixed(3)} Hit@3=${cat.hit3.toFixed(3)} MRR@5=${cat.mrr.toFixed(3)} Recall@5=${cat.recall5.toFixed(3)}`,
+      `  - ${category.padEnd(21)} n=${String(cat.total).padStart(2)} Hit@1=${cat.hit1.toFixed(3)} Hit@3=${cat.hit3.toFixed(3)} MRR@5=${cat.mrr.toFixed(3)} Recall@5=${cat.recall5.toFixed(3)} Complete@5=${cat.completeAt5.toFixed(3)}`,
     )
   }
   lines.push(
@@ -328,6 +817,30 @@ export function formatEvalReport(label: string, summary: RetrievalEvalSummary): 
         .join(', ') || 'none'
     lines.push(
       `  partial@5 [${miss.category}] ${miss.queryId} "${miss.query}" missed=[${miss.missedExpectedAt5.join(', ')}] top5=[${got}]`,
+    )
+  }
+  return lines.join('\n')
+}
+
+export function formatNearDuplicateReport(
+  label: string,
+  summary: NearDuplicateMetricsSummary,
+): string {
+  const lines: string[] = [
+    `[near-duplicate:${label}] n=${summary.total} clusterHit@5=${summary.clusterHitAt5Rate.toFixed(3)} occupancy@5=${summary.clusterOccupancyAt5.toFixed(3)} excessRedundancy@5=${summary.excessRedundancyAt5.toFixed(3)} clusterFull@5=${summary.clusterFullAt5Rate.toFixed(3)} distinctHit@5=${summary.distinctHitAt5Rate.toFixed(3)} distinctHit@10=${summary.distinctHitAt10Rate.toFixed(3)} squeezedOut=${summary.distinctSqueezedOutRate.toFixed(3)}`,
+  ]
+  for (const d of summary.perQuery) {
+    const got =
+      d.top5.map((hit, idx) => `${idx + 1}:${hit.corpusId}(${hit.score.toFixed(3)})`).join(', ') ||
+      'none'
+    const rankLabel =
+      d.distinctRank !== null
+        ? `@${d.distinctRank}`
+        : d.distinctRankAt10 !== null
+          ? `@OUT(top10:${d.distinctRankAt10})`
+          : '@OUT'
+    lines.push(
+      `  - ${d.queryId} cluster=${d.clusterHitsAt5}/${d.top5Count}(${d.clusterOccupancyAt5.toFixed(2)}) distinct=${d.distinctAspectId}${rankLabel} top5=[${got}]`,
     )
   }
   return lines.join('\n')

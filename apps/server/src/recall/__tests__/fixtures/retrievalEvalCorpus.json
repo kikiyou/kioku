@@ -400,6 +400,813 @@
       "envs": ["home-lab"],
       "realms": ["personal"],
       "topics": ["network", "home-lab"]
+    },
+    {
+      "id": "obs-structured-log",
+      "title": "服务结构化 JSON 日志字段与脱敏约定",
+      "summary": "所有后端服务输出单行 JSON 日志，必带 trace_id、request_id 与服务名，严禁打印令牌或口令。",
+      "content": "微服务运行日志统一采用单行 JSON 格式输出到标准输出，每条记录必须包含 timestamp、level、service、trace_id 与 request_id 字段；序列化前自动脱敏 Authorization 与 Cookie 头，严禁将访问令牌写入日志正文。",
+      "disclosure": "制定后端服务日志格式或排查日志字段缺失时",
+      "realms": ["work"],
+      "topics": ["observability", "logging"]
+    },
+    {
+      "id": "obs-otel-sampling",
+      "title": "OpenTelemetry 链路追踪采样率策略",
+      "summary": "错误与慢请求 100% 尾部采样，正常流量默认 5% 头部采样并透传 traceparent。",
+      "content": "OpenTelemetry Collector 配置混合采样策略：所有 5xx 错误与耗时超过 1500ms 的链路保持 100% 尾部采样，其余正常请求执行 5% 头部采样，网关与下游统一透传 W3C traceparent 标头串联完整调用链。",
+      "disclosure": "调整 OpenTelemetry 链路追踪采样率或排查断链时",
+      "realms": ["work"],
+      "topics": ["observability", "opentelemetry"]
+    },
+    {
+      "id": "obs-log-retention",
+      "title": "日志归档生命周期与冷存储策略",
+      "summary": "业务日志热索引保留 14 天，90 天内按日压缩归档至冷存储对象桶，超期自动清理。",
+      "content": "生产服务日志在热查询集群中保留 14 天以支撑实时排障；第 15 至 90 天按天打包为 zstd 压缩文件转入冷存储归档，满足季度审计回查需要，超过 90 天由生命周期任务自动清理。",
+      "disclosure": "核对服务日志保存周期、冷归档路径或清理策略时",
+      "realms": ["work"],
+      "topics": ["observability", "retention"]
+    },
+    {
+      "id": "edge-rate-limit",
+      "title": "令牌桶 API 限流配额与 429 响应约定",
+      "summary": "网关按租户与路由维度实施令牌桶限流，超额统一返回 429 并附 Retry-After 秒数。",
+      "content": "对外接口在网关层按租户和接口权重配置令牌桶限流配额（默认单租户 120 req/min，突发桶容量 30）。触发限流时返回 HTTP 429 Too Many Requests，并必须附带 Retry-After 与 X-RateLimit-Remaining 响应头。",
+      "disclosure": "配置接口限流配额或调整 429 限流返回头时",
+      "realms": ["work"],
+      "topics": ["gateway", "rate-limit"]
+    },
+    {
+      "id": "edge-circuit-breaker",
+      "title": "下游超时熔断阈值与半开探活窗口",
+      "summary": "连续 10 秒内错误率超 50% 触发 30 秒熔断打开，半开态放行 5 个探活请求决定恢复。",
+      "content": "调用核心下游服务时启用滑动窗口熔断器：10 秒内请求数不少于 20 且超时或 5xx 比例超过 50% 即切入打开态，持续 30 秒后进入半开态，仅放行 5 个探活请求全部成功才恢复正常流量。",
+      "disclosure": "调整下游依赖熔断阈值或半开恢复窗口时",
+      "realms": ["work"],
+      "topics": ["gateway", "resilience"]
+    },
+    {
+      "id": "edge-fallback-cache",
+      "title": "熔断降级期间静态兜底响应缓存规则",
+      "summary": "推荐与配置读接口熔断降级时回退最近 10 分钟本地兜底快照，并标明 X-Degraded。",
+      "content": "当非强一致读接口因下游熔断进入降级路径时，优先返回内存中缓存的最近 10 分钟兜底快照数据，并在响应头附加 X-Degraded: 1 提示前端展示轻度提示条，避免整页白屏。",
+      "disclosure": "设计下游熔断降级兜底响应或缓存回退策略时",
+      "realms": ["work"],
+      "topics": ["gateway", "resilience"]
+    },
+    {
+      "id": "flag-naming-lifecycle",
+      "title": "功能开关命名规范与过期清理周期",
+      "summary": "功能开关统一按 domain.feature 命名并登记负责人，全量开放 30 天内必须清理旧分支。",
+      "content": "所有功能开关须按 domain.feature_name 格式命名并在注册表填写创建日期与负责人。新功能 100% 全量开放满 30 天后，必须在下一个迭代清理开关判断与历史代码分支，防止配置长期堆积。",
+      "disclosure": "新建功能开关或清理已全量开放的旧开关时",
+      "realms": ["work"],
+      "topics": ["feature-flag", "workflow"]
+    },
+    {
+      "id": "flag-ab-bucketing",
+      "title": "实验流量哈希分桶与防串组粘性策略",
+      "summary": "A/B 实验按 user_id + experiment_salt 做 MurmurHash3 分桶，保证同用户全程粘性一致。",
+      "content": "灰度实验与流量分桶统一基于稳定主体标识（user_id 拼接实验独立 salt）计算 MurmurHash3 映射到 0-9999 桶位，严禁使用随机数或时间戳分桶，确保同一用户在实验周期内不跨对照组与实验组漂移。",
+      "disclosure": "设计灰度流量分桶或排查实验串组问题时",
+      "realms": ["work"],
+      "topics": ["feature-flag", "experiment"]
+    },
+    {
+      "id": "queue-backpressure",
+      "title": "异步任务队列消费并发上限与背压阈值",
+      "summary": "Worker 单实例并发封顶 16，积压超 5000 条暂停拉取低优先级任务并触发扩容告警。",
+      "content": "异步任务消费者单实例最大并发固定为 16、预取窗口 prefetch 设为 32，防止堆内存无界膨胀；当队列积压超过 5000 条或内存水位达到 75% 时启动背压限流，暂停拉取低优先级批量任务并告警。",
+      "disclosure": "调整异步任务队列并发度或排查背压积压时",
+      "realms": ["work"],
+      "topics": ["queue", "resilience"]
+    },
+    {
+      "id": "queue-dlq-replay",
+      "title": "死信队列异常任务人工排查与幂等重放步骤",
+      "summary": "死信任务重放前必须核对幂等键与根因修复，先抽样重放 10 条观察指标再全量放行。",
+      "content": "处理死信队列（DLQ）堆积任务时，先按错误码聚类定位根因并确认上游修复已部署，再校验消费者幂等键是否生效；重放工具先抽取 10 条样本回灌主队列验证零报错，再按每秒 50 条限速批量重放。",
+      "disclosure": "排查死信队列消息或执行人工批量重放时",
+      "realms": ["work"],
+      "topics": ["queue", "ops"]
+    },
+    {
+      "id": "queue-poison-pill",
+      "title": "异步队列毒丸消息快速隔离与重试封顶",
+      "summary": "Schema 解析失败类不可恢复错误不重试，其余异常最多重试 5 次后立即隔离进死信。",
+      "content": "异步任务遇到载荷反序列化失败、字段缺失等确定性毒丸消息时直接标记不可重试并转入死信队列隔离，避免无限重试阻塞正常消费；临时网络抖动最多指数退避重试 5 次，超限同样隔离并上报。",
+      "disclosure": "防止毒丸消息卡死异步任务队列或设置重试上限时",
+      "realms": ["work"],
+      "topics": ["queue", "resilience"]
+    },
+    {
+      "id": "container-distroless-base",
+      "title": "生产容器基础镜像非 root 规范",
+      "summary": "线上服务镜像采用多阶段构建并落到 distroless nonroot，禁止以 root 或带 shell 镜像部署。",
+      "content": "所有生产容器 Dockerfile 必须使用多阶段构建，最终运行层统一基于固定摘要的 distroless nonroot 基础镜像（UID 65532），运行容器内不保留 bash/curl 等调试工具并开启只读根文件系统。",
+      "disclosure": "编写生产 Dockerfile 或审查容器镜像运行权限时",
+      "realms": ["work"],
+      "topics": ["container", "security"]
+    },
+    {
+      "id": "container-sbom-scan",
+      "title": "容器镜像 SBOM 生成与高危 CVE 阻断",
+      "summary": "CI 推送镜像前自动生成 CycloneDX SBOM 并用漏洞扫描器阻断未豁免的 Critical/High CVE。",
+      "content": "镜像构建流水线在推送至制品库前必须生成 CycloneDX 格式 SBOM 清单并附着到镜像 attestation，同时执行漏洞扫描；若发现存在可用修复版本的 Critical 或 High 级别 CVE 则直接阻断合入与构建推送。",
+      "disclosure": "配置容器镜像安全扫描或查看 SBOM 合规门禁时",
+      "realms": ["work"],
+      "topics": ["container", "security"]
+    },
+    {
+      "id": "oncall-severity-sla",
+      "title": "值班故障分级标准与响应时限 SLA",
+      "summary": "SEV1 核心不可用需 15 分钟内介入并拉通指挥官，SEV2 局部降级 30 分钟内响应。",
+      "content": "值班故障分为四级：SEV1（全站核心交易不可用或数据损坏风险）要求主值班 15 分钟内确认介入并指定事故指挥官；SEV2（核心链路局部降级）30 分钟内响应；SEV3/SEV4 于工作日排期修复。",
+      "disclosure": "判断线上故障严重级别或核对值班响应 SLA 时",
+      "realms": ["work"],
+      "topics": ["oncall", "incident"]
+    },
+    {
+      "id": "oncall-status-comms",
+      "title": "故障期间对外状态页通报节奏与模板",
+      "summary": "SEV1/SEV2 确认 10 分钟内发首条状态页通告，之后每 30 分钟同步进展直至恢复。",
+      "content": "发生 SEV1 或 SEV2 故障时，值班联络人须在定级后 10 分钟内在 status.example.com 发布首条通告，说明受影响范围与临时绕行方案；恢复前每 30 分钟更新一次进展，彻底恢复后再发结案通知。",
+      "disclosure": "故障处理中更新外部状态页或对外沟通通报时",
+      "realms": ["work"],
+      "topics": ["oncall", "incident"]
+    },
+    {
+      "id": "oncall-blameless-postmortem",
+      "title": "无指责故障复盘文档与行动项跟踪",
+      "summary": "SEV1/SEV2 恢复后 48 小时内完成无指责复盘，拆解系统性根因并将改进项排入下迭代。",
+      "content": "所有 SEV1 与 SEV2 故障在服务恢复后 48 小时内须产出无指责复盘文档，聚焦时间线、监控盲区与流程防线而非追责个人；至少明确两项带截止日期与负责人的防复发行动项并在周会跟踪闭环。",
+      "disclosure": "撰写线上故障复盘报告或跟进改进行动项时",
+      "realms": ["work"],
+      "topics": ["oncall", "incident"]
+    },
+    {
+      "id": "a11y-keyboard-focus",
+      "title": "Web 无障碍键盘焦点陷阱与导航规范",
+      "summary": "弹窗打开时锁定键盘焦点陷阱、Esc 关闭后归还触发按钮，全站保留可见 focus-visible 轮廓。",
+      "content": "前端所有模态弹窗与抽屉组件在打开时必须启用键盘焦点陷阱（Focus Trap），允许按 Tab/Shift+Tab 在内部循环并支持 Esc 关闭，关闭后焦点自动回到原触发元素；全站禁止移除 focus-visible 轮廓样式。",
+      "disclosure": "实现前端弹窗交互、键盘导航或无障碍走查时",
+      "realms": ["work"],
+      "topics": ["accessibility", "frontend"]
+    },
+    {
+      "id": "i18n-date-currency",
+      "title": "多语言日期时区与货币 Intl 格式化规范",
+      "summary": "前端统一用 Intl.DateTimeFormat 与 Intl.NumberFormat 渲染日期货币，禁止手工拼接千分位。",
+      "content": "多语言界面的日期时间统一存储 UTC 时间戳，展示层经 Intl.DateTimeFormat 按用户语言与时区格式化；金额与百分比统一使用 Intl.NumberFormat 处理千分位与货币符号位置，严禁手工字符串拼接。",
+      "disclosure": "在前端格式化多语言日期、时区或货币数字时",
+      "realms": ["work"],
+      "topics": ["i18n", "frontend"]
+    },
+    {
+      "id": "home-water-filter",
+      "title": "厨房 RO 净水器滤芯更换周期记录",
+      "summary": "前置 PP 棉与活性炭滤芯每 6 个月换一次，主 RO 反渗透膜每 24 个月更换并测 TDS。",
+      "content": "家里厨房厨下 RO 反渗透净水器维护周期：一级 PP 棉与二级前置活性炭每 6 个月更换一次，三级后置炭棒每 12 个月更换，核心 RO 反渗透膜每 24 个月更换；换芯后需放水冲洗 15 分钟并确认纯水 TDS 低于 20。",
+      "disclosure": "核对家里净水器滤芯型号、更换周期或冲洗步骤时",
+      "realms": ["personal"],
+      "topics": ["home", "maintenance"]
+    },
+    {
+      "id": "home-fresh-air-filter",
+      "title": "客厅新风系统初效与 HEPA 滤网维护计划",
+      "summary": "初效滤网每月吸尘清洗，中效 F7 每季度更换，高效 H13 HEPA 滤网每 6 个月更换。",
+      "content": "客厅壁挂新风系统滤网维护节奏：最外层金属初效滤网每月拆下吸尘水洗晾干，中效 F7 滤袋每 3 个月更换，核心 H13 级 HEPA 滤网每 6 个月更换一次；若秋冬雾霾季持续高风速运行则提前至 4 个月更换。",
+      "disclosure": "检查家里新风系统滤网清洗或更换周期时",
+      "realms": ["personal"],
+      "topics": ["home", "maintenance"]
+    },
+    {
+      "id": "nd-s3-tier-1",
+      "title": "S3 对象存储冷热分层规则（标准转 IA 与 Glacier）",
+      "summary": "归档桶对象写入 30 天后自动转存 Standard-IA，满 90 天转入 Glacier Instant Retrieval。",
+      "content": "S3 对象存储冷热分层生命周期规则：新建归档桶统一配置自动降冷策略，对象上传满 30 天从 Standard 切换至 Standard-IA，满 90 天进一步转入 Glacier Instant Retrieval 以降低长期存储费用。",
+      "disclosure": "配置 S3 对象存储冷热分层或生命周期降冷天数时",
+      "realms": ["work"],
+      "topics": ["s3", "storage"]
+    },
+    {
+      "id": "nd-s3-tier-2",
+      "title": "S3 生命周期自动降冷天数约定",
+      "summary": "对象存储桶默认 30 天转 Standard-IA、90 天转 Glacier Instant Retrieval。",
+      "content": "团队 S3 生命周期统一基线为 30 天转低频访问 Standard-IA，90 天转 Glacier Instant Retrieval 冷存；所有新建日志与导出对象桶在初始化 Terraform 模板时默认启用这套冷热分层规则。",
+      "disclosure": "确认 S3 生命周期冷热分层转换窗口时",
+      "realms": ["work"],
+      "topics": ["s3", "storage"]
+    },
+    {
+      "id": "nd-s3-tier-3",
+      "title": "对象存储 S3 冷热分层成本优化笔记",
+      "summary": "热数据保留 30 天 Standard，之后转 IA，第 90 天进 Glacier Instant Retrieval。",
+      "content": "为了控制 S3 对象存储月度账单，业务归档文件在 Standard 层保留 30 天后经生命周期规则自动迁移到 Standard-IA，第 90 天再迁移到 Glacier Instant Retrieval，既省成本又保留毫秒级读取。",
+      "disclosure": "排查 S3 对象存储分层策略或优化存储账单时",
+      "realms": ["work"],
+      "topics": ["s3", "storage"]
+    },
+    {
+      "id": "nd-s3-tier-4",
+      "title": "S3 归档桶 30/90 天生命周期分层备忘",
+      "summary": "S3 生命周期策略固定为 30d -> Standard-IA、90d -> Glacier Instant Retrieval。",
+      "content": "备忘：S3 对象存储冷热分层不要按项目各自瞎配，统一沿用 30 天进 Standard-IA、90 天进 Glacier Instant Retrieval 的生命周期规则，并同步开启未完成分片上传 7 天自动中止。",
+      "disclosure": "审核 S3 归档桶生命周期规则与冷热分层配置时",
+      "realms": ["work"],
+      "topics": ["s3", "storage"]
+    },
+    {
+      "id": "nd-s3-tier-5",
+      "title": "S3 Cold-Hot Storage Tiering Lifecycle Baseline",
+      "summary": "Transition S3 objects to Standard-IA after 30 days and Glacier Instant Retrieval after 90 days.",
+      "content": "S3 对象存储冷热分层生命周期基线：Standard objects transition to Standard-IA at day 30 and Glacier Instant Retrieval at day 90 via bucket lifecycle rules.",
+      "disclosure": "When configuring S3 object storage cold-hot tiering lifecycle rules",
+      "realms": ["work"],
+      "topics": ["s3", "storage"]
+    },
+    {
+      "id": "nd-s3-min-billing",
+      "title": "S3 低频与冷存小文件计费陷阱与提前删除违约费",
+      "summary": "低于 128KB 对象转入 IA/Glacier 仍按 128KB 计费，且未满 30/90 天删除会补收提前删除费。",
+      "content": "S3 对象存储冷热分层极易踩坑的计费细则：Standard-IA 与 Glacier Instant Retrieval 对单个对象存在 128KB 最小计费体积（小文件批量转层反而更贵），同时存在 30 天与 90 天最短存储计费期，提前覆盖或删除会按剩余天数补扣违约费，因此生命周期规则务必加 object_size_greater_than=131072 过滤条件。",
+      "disclosure": "评估 S3 冷热分层账单异常或为小文件桶配置生命周期过滤时",
+      "realms": ["work"],
+      "topics": ["s3", "finops"]
+    },
+    {
+      "id": "nd-ch-ttl-1",
+      "title": "ClickHouse 埋点表按月分区与 180 天 TTL 策略",
+      "summary": "ClickHouse 事件埋点表用 toYYYYMM(event_time) 按月分区，并配 180 天 TTL 自动过期删除。",
+      "content": "ClickHouse 埋点明细表统一采用 PARTITION BY toYYYYMM(event_time) 按月分区，并在建表语句挂上 TTL event_time + INTERVAL 180 DAY DELETE，依赖后台自动清理超过半年的明细数据。",
+      "disclosure": "新建 ClickHouse 埋点表或确认分区与 TTL 保留时长时",
+      "realms": ["work"],
+      "topics": ["clickhouse", "analytics"]
+    },
+    {
+      "id": "nd-ch-ttl-2",
+      "title": "ClickHouse 埋点明细表分区粒度与过期保留约定",
+      "summary": "埋点表按月 toYYYYMM 分区，TTL 固定保留 180 天自动回收历史分区。",
+      "content": "规范重申：ClickHouse 埋点表禁止按天或按小时建分区，统一按月 toYYYYMM 分区并配置 180 天 TTL 生命周期管理，到期后由 ClickHouse 自动整块回收过期数据。",
+      "disclosure": "审查 ClickHouse 埋点表建表 DDL 与 TTL 策略时",
+      "realms": ["work"],
+      "topics": ["clickhouse", "analytics"]
+    },
+    {
+      "id": "nd-ch-ttl-3",
+      "title": "ClickHouse 事件表 TTL 生命周期管理记录",
+      "summary": "所有分析埋点表保持按月分区和 180 天 TTL 自动清理，不手工跑 ALTER DELETE。",
+      "content": "ClickHouse 埋点表的数据清理统一交给建表 TTL（180 天自动删除）结合按月分区裁剪完成，严禁在生产高峰手工执行重量级 ALTER TABLE DELETE 变更任务。",
+      "disclosure": "调整 ClickHouse 埋点表生命周期或数据清理方式时",
+      "realms": ["work"],
+      "topics": ["clickhouse", "analytics"]
+    },
+    {
+      "id": "nd-ch-ttl-4",
+      "title": "ClickHouse 埋点数据半年滚动清理基线",
+      "summary": "ClickHouse 埋点表固定按月 PARTITION BY toYYYYMM 并保留 180 天 TTL。",
+      "content": "埋点分析库 ClickHouse 统一维持 180 天滚动窗口：表结构按月 toYYYYMM 分区，通过声明式 TTL 规则在满 180 天后自动触发过期分区清理与磁盘释放。",
+      "disclosure": "核对 ClickHouse 埋点数据保留期限与分区方案时",
+      "realms": ["work"],
+      "topics": ["clickhouse", "analytics"]
+    },
+    {
+      "id": "nd-ch-ttl-5",
+      "title": "ClickHouse Event Table Monthly Partition and 180-Day TTL",
+      "summary": "Use toYYYYMM monthly partitioning with a 180-day DELETE TTL on ClickHouse event tables.",
+      "content": "ClickHouse 埋点表分区与 TTL 生命周期标准：all analytics MergeTree tables partition by toYYYYMM(event_time) and expire rows via TTL event_time + INTERVAL 180 DAY DELETE.",
+      "disclosure": "When designing ClickHouse event table partitioning and TTL rules",
+      "realms": ["work"],
+      "topics": ["clickhouse", "analytics"]
+    },
+    {
+      "id": "nd-ch-too-many-parts",
+      "title": "ClickHouse Too many parts 报错与写入攒批保护",
+      "summary": "高频小批量写入会撑爆 active parts 上限并拖垮后台 Merge，必须在客户端攒批超过 10000 行再写。",
+      "content": "ClickHouse 埋点写入最常见的稳定性故障是 Too many parts：即使分区本身按月划分，只要上游每秒高频插入几十条小批次，后台 Merge 线程就会来不及合并而直接拒写。写入链路必须在缓冲层攒批达到 10000 行或满 5 秒再单次 flush，并监控 system.parts 活跃块数量与 Merge 内存上限。",
+      "disclosure": "排查 ClickHouse Too many parts 写入拒单或后台 Merge 堆积时",
+      "realms": ["work"],
+      "topics": ["clickhouse", "ops"]
+    },
+    {
+      "id": "nd-sentry-fp-1",
+      "title": "Sentry 异常告警自定义 fingerprint 聚合规则",
+      "summary": "按错误码与上游服务名覆写 Sentry fingerprint，并对同指纹告警开启 15 分钟冷却去重。",
+      "content": "Sentry 异常监控配置中，针对带动态请求 ID 或超时毫秒数的报错，统一在 beforeSend 里按错误码加目标服务名生成稳定 fingerprint 聚合归组，同时将告警规则静默冷却设为 15 分钟防止群消息刷屏。",
+      "disclosure": "调整 Sentry 异常告警聚合指纹或去重冷却时间时",
+      "realms": ["work"],
+      "topics": ["sentry", "observability"]
+    },
+    {
+      "id": "nd-sentry-fp-2",
+      "title": "Sentry 告警降噪与 15 分钟静默冷却配置",
+      "summary": "用自定义 fingerprint 把动态参数错误归为同一 Issue，告警通知冷却窗口统一 15 分钟。",
+      "content": "线上 Sentry 排障告警降噪约定：动态 SQL 参数或随机 ID 引发的碎片化 Issue 必须通过 fingerprint 规则手动聚合，通知路由设置 15 分钟冷却静默期避免同一故障反复轰炸值班频道。",
+      "disclosure": "优化 Sentry 告警刷屏或调整 Issue 分组策略时",
+      "realms": ["work"],
+      "topics": ["sentry", "observability"]
+    },
+    {
+      "id": "nd-sentry-fp-3",
+      "title": "Sentry Issue 分组聚合规范（beforeSend 指纹）",
+      "summary": "在 SDK beforeSend 钩子覆写 fingerprint 合并同源异常，告警触发间隔不短于 15 分钟。",
+      "content": "各端接入 Sentry 异常监控时，对已知网络抖动和第三方接口报错在 beforeSend 钩子内显式设置 fingerprint 数组聚合为单条 Issue，并将告警规则限频冷却固定为 15 分钟。",
+      "disclosure": "编写 Sentry SDK beforeSend 指纹聚合规则时",
+      "realms": ["work"],
+      "topics": ["sentry", "observability"]
+    },
+    {
+      "id": "nd-sentry-fp-4",
+      "title": "Sentry 值班告警聚合与防风暴基线",
+      "summary": "统一按服务加错误类型定义 Sentry fingerprint，并保持 15 分钟静默冷却防告警风暴。",
+      "content": "Sentry 告警防风暴基线：异常上报按 service + error_code 归一化 fingerprint 聚合，值班机器人通知通道统一启用 15 分钟冷却静默窗口，防止高并发故障瞬间刷屏。",
+      "disclosure": "核对 Sentry 值班告警去重与聚合配置时",
+      "realms": ["work"],
+      "topics": ["sentry", "observability"]
+    },
+    {
+      "id": "nd-sentry-fp-5",
+      "title": "Sentry Alert Fingerprint Grouping and 15m Cooldown",
+      "summary": "Normalize dynamic errors via custom Sentry fingerprints with a 15-minute alert cooldown.",
+      "content": "Sentry 异常监控告警聚合规范：override event.fingerprint in beforeSend using service and error code, and set alert action interval cooldown to 15 minutes.",
+      "disclosure": "When tuning Sentry alert grouping fingerprints or cooldown intervals",
+      "realms": ["work"],
+      "topics": ["sentry", "observability"]
+    },
+    {
+      "id": "nd-sentry-sourcemap-quota",
+      "title": "Sentry SourceMap 上传校验与事件配额熔断保护",
+      "summary": "构建推送后必须上传私有 SourceMap 并从公网产物剔除 .map，同时为项目设每小时配额防死循环打爆额度。",
+      "content": "Sentry 线上排障容易遗漏的两项配置：前端构建产物必须在 CI 上传带 release 版本号的私有 SourceMap 并禁止把 .map 文件暴露到公网 CDN，否则堆栈全是压缩行列号；此外每个项目必须配置客户端限速与每小时事件配额上限，避免单次前端死循环在半小时内打光全月额度导致后续严重故障失明。",
+      "disclosure": "排查 Sentry 前端堆栈未还原或配置事件配额防打爆时",
+      "realms": ["work"],
+      "topics": ["sentry", "frontend"]
+    },
+    {
+      "id": "nd-tf-lock-1",
+      "title": "Terraform 远程状态存储与 DynamoDB 并发锁",
+      "summary": "Terraform state 统一托管远程对象存储并绑定 DynamoDB 锁表，禁止本地保存 tfstate。",
+      "content": "基础设施变更使用 Terraform 时，远程状态文件必须存放在开启版本控制的远程对象存储后端，并绑定 DynamoDB LockID 锁表阻止多人并发执行 apply 造成状态覆盖。",
+      "disclosure": "初始化 Terraform 远程后端或排查并发状态锁时",
+      "realms": ["work"],
+      "topics": ["terraform", "infra"]
+    },
+    {
+      "id": "nd-tf-lock-2",
+      "title": "Terraform 团队协作防并发 apply 状态锁约定",
+      "summary": "所有环境强制启用远程 backend 与 DynamoDB state lock，严禁手工 force-unlock 未确认的锁。",
+      "content": "团队协作管理 Terraform 远程状态规范：统一配置加密远程 backend 与 DynamoDB 锁表防止同时 apply；若流水线异常中断残留锁，必须先核实无活跃进程再决定是否解除锁。",
+      "disclosure": "多人协作执行 Terraform plan/apply 或处理锁冲突时",
+      "realms": ["work"],
+      "topics": ["terraform", "infra"]
+    },
+    {
+      "id": "nd-tf-lock-3",
+      "title": "Terraform 远程 tfstate 版本控制与加锁基线",
+      "summary": "严禁提交本地 terraform.tfstate 到 Git，远程后端开启版本保留与 DynamoDB 互斥锁。",
+      "content": "Terraform 远程状态管理基线：本地目录禁止保留 terraform.tfstate，全部环境通过远程对象存储托管状态并开启历史版本回溯，配合 DynamoDB 互斥锁保证同一时刻仅一个变更流水线写入。",
+      "disclosure": "检查 Terraform 状态文件存放与并发互斥配置时",
+      "realms": ["work"],
+      "topics": ["terraform", "infra"]
+    },
+    {
+      "id": "nd-tf-lock-4",
+      "title": "Terraform 并发变更互斥锁配置备忘",
+      "summary": "Terraform apply 统一经远程后端加 DynamoDB 状态锁执行，避免状态分叉。",
+      "content": "基础设施团队备忘：所有 Terraform 模块必须在 backend 块声明远程状态桶与 DynamoDB 锁表，确保并发变更串行互斥，避免多人同时 apply 引发状态分叉或资源孤儿。",
+      "disclosure": "编写新 Terraform 模块 backend 配置时",
+      "realms": ["work"],
+      "topics": ["terraform", "infra"]
+    },
+    {
+      "id": "nd-tf-lock-5",
+      "title": "Terraform Remote State Backend and DynamoDB Locking",
+      "summary": "Store Terraform state in versioned remote storage with DynamoDB locking to block concurrent applies.",
+      "content": "Terraform 远程状态管理与并发变更规范：never commit local tfstate; always configure a versioned remote backend paired with a DynamoDB lock table for serialized applies.",
+      "disclosure": "When configuring Terraform remote state backend and concurrency locks",
+      "realms": ["work"],
+      "topics": ["terraform", "infra"]
+    },
+    {
+      "id": "nd-tf-drift-import",
+      "title": "Terraform 状态漂移检测与人工控制台改动 import 对齐",
+      "summary": "每日定时跑 plan -refresh-only 检测漂移，紧急控制台手改后优先用 import 块回纳而非直接覆盖。",
+      "content": "Terraform 长期运维中的状态漂移治理：CI 每日凌晨运行只读 terraform plan -refresh-only 巡检线上配置是否被人工在云控制台直接改动；若故障抢修期间不得不手动修改资源，事后应使用声明式 import 块或 moved 块将现网状态平滑回纳到代码，严禁盲目 apply 触发销毁重建。",
+      "disclosure": "排查 Terraform 现网状态漂移或将手工修改资源回纳代码时",
+      "realms": ["work"],
+      "topics": ["terraform", "ops"]
+    },
+    {
+      "id": "nd-cdn-cache-1",
+      "title": "CDN 带哈希静态资源一年不可变缓存头策略",
+      "summary": "带内容哈希的 JS/CSS/图片统一设 Cache-Control: public, max-age=31536000, immutable。",
+      "content": "CDN 静态资源缓存策略：前端构建产出文件名包含内容哈希的 JS、CSS、字体与图片资源，源站统一返回 Cache-Control: public, max-age=31536000, immutable，让边缘节点与浏览器长效命中缓存。",
+      "disclosure": "配置 CDN 静态资源 Cache-Control 缓存头时",
+      "realms": ["work"],
+      "topics": ["cdn", "frontend"]
+    },
+    {
+      "id": "nd-cdn-cache-2",
+      "title": "静态资源 CDN immutable 强缓存配置约定",
+      "summary": "文件名含 contenthash 的静态文件设 1 年 max-age 与 immutable 强缓存。",
+      "content": "所有走 CDN 分发的带 contenthash 静态资产必须下发一年期 max-age=31536000 且附带 immutable 指令，确保版本迭代直接通过新文件名切换，无需反复回源校验。",
+      "disclosure": "核对 CDN 静态资产强缓存响应头时",
+      "realms": ["work"],
+      "topics": ["cdn", "frontend"]
+    },
+    {
+      "id": "nd-cdn-cache-3",
+      "title": "CDN 静态文件长效缓存头基线笔记",
+      "summary": "哈希命名静态资源设 public, max-age=31536000, immutable 以最大化 CDN 命中率。",
+      "content": "为提升边缘 CDN 缓存命中率，带指纹哈希的静态资源响应头固定为 public, max-age=31536000, immutable，同时统一关闭无意义查询参数作为缓存键，避免缓存碎片化。",
+      "disclosure": "优化 CDN 静态资源缓存命中率时",
+      "realms": ["work"],
+      "topics": ["cdn", "frontend"]
+    },
+    {
+      "id": "nd-cdn-cache-4",
+      "title": "边缘 CDN 哈希资产 365 天缓存规则备忘",
+      "summary": "带哈希静态资源固定 365 天 immutable 缓存，靠构建替换文件名失效。",
+      "content": "备忘：CDN 静态资源缓存不要给哈希文件设短 TTL，统一配 365 天（31536000 秒）public immutable 强缓存，构建新版本时由入口文件引用新哈希路径完成平滑切换。",
+      "disclosure": "排查静态资源缓存时间过短或构建切换策略时",
+      "realms": ["work"],
+      "topics": ["cdn", "frontend"]
+    },
+    {
+      "id": "nd-cdn-cache-5",
+      "title": "CDN Immutable One-Year Cache-Control for Hashed Assets",
+      "summary": "Serve content-hashed static assets over CDN with public, max-age=31536000, immutable.",
+      "content": "CDN 静态资源缓存策略基线：all fingerprinted JS/CSS/image bundles must be served with Cache-Control: public, max-age=31536000, immutable at the CDN edge.",
+      "disclosure": "When setting CDN Cache-Control headers for fingerprinted static assets",
+      "realms": ["work"],
+      "topics": ["cdn", "frontend"]
+    },
+    {
+      "id": "nd-cdn-purge-limit",
+      "title": "CDN HTML 入口协商缓存与全站目录刷新限流注意",
+      "summary": "index.html 必须设 no-cache 协商校验，紧急刷新优先按精确 URL 触发，禁用全站目录刷新防回源雪崩。",
+      "content": "CDN 刷新注意事项：不带哈希的 index.html 与 manifest 入口文件必须返回 Cache-Control: no-cache 配合 ETag 协商校验，切忌设长 max-age 导致用户卡在旧版；紧急回滚需要触发 CDN 刷新时，应只刷精确 URL 列表并遵守供应商每分钟限流配额，严禁整站目录刷新引发源站瞬间回源雪崩。",
+      "disclosure": "配置 HTML 入口缓存头或执行紧急 CDN 刷新操作时",
+      "realms": ["work"],
+      "topics": ["cdn", "ops"]
+    },
+    {
+      "id": "nd-grpc-deadline-1",
+      "title": "gRPC 服务间调用强制透传 Deadline 与 3 秒上限",
+      "summary": "所有内部 gRPC RPC 调用必须带上游剩余 Deadline，默认超时 3 秒防止级联悬挂。",
+      "content": "微服务之间通过 gRPC 通信时，调用方必须将入口剩余 Deadline 沿 context 透传至下游，未显式指定的内部读请求默认设置 3 秒截止时间，超时后主动取消释放服务端协程与连接。",
+      "disclosure": "配置 gRPC 调用超时或排查级联超时悬挂时",
+      "realms": ["work"],
+      "topics": ["grpc", "rpc"]
+    },
+    {
+      "id": "nd-grpc-deadline-2",
+      "title": "gRPC 上下文截止时间透传约定",
+      "summary": "禁止无超时发起 gRPC 请求，统一透传剩余 Deadline 且常规默认 3s 封顶。",
+      "content": "gRPC 服务调用规范：任何客户端不得使用无截止时间的空 context 发起 RPC，必须继承上游请求剩余 Deadline 并对普通查询设定 3 秒上限，避免上游已放弃等待而下游仍在空耗算力。",
+      "disclosure": "代码审查 gRPC 客户端超时截止时间设置时",
+      "realms": ["work"],
+      "topics": ["grpc", "rpc"]
+    },
+    {
+      "id": "nd-grpc-deadline-3",
+      "title": "gRPC 3 秒默认超时与级联取消笔记",
+      "summary": "gRPC 调用默认 deadline 为 3 秒并逐跳传递，超时后依赖服务端检测 ctx.Done() 终止。",
+      "content": "为了防止单个慢节点拖垮整条调用链，内部 gRPC 调用统一设置默认 3 秒超时截止时间并随 metadata 透传，服务端耗时查询循环中须检查 context 取消状态及时中止计算。",
+      "disclosure": "排查 gRPC 超时取消未生效或服务端空转时",
+      "realms": ["work"],
+      "topics": ["grpc", "rpc"]
+    },
+    {
+      "id": "nd-grpc-deadline-4",
+      "title": "内部 gRPC RPC 超时截止时间基线",
+      "summary": "所有内部 gRPC 接口强制带 Deadline，默认 3 秒并随调用链逐层衰减。",
+      "content": "备忘：内部 gRPC 服务调用超时截止时间基线固定为 3 秒，经网关进入后按已消耗时间逐跳扣减剩余 Deadline，严禁下游手工重置拉长超时覆盖上游预算。",
+      "disclosure": "核对内部 gRPC 调用超时预算与透传规则时",
+      "realms": ["work"],
+      "topics": ["grpc", "rpc"]
+    },
+    {
+      "id": "nd-grpc-deadline-5",
+      "title": "gRPC Deadline Propagation and 3-Second Default Timeout",
+      "summary": "Always propagate upstream gRPC deadlines with a 3-second default cap to prevent cascading stalls.",
+      "content": "gRPC 服务调用超时截止时间规范：every internal gRPC call must propagate the incoming context deadline and enforce a 3-second default timeout.",
+      "disclosure": "When configuring gRPC deadline propagation and default timeouts",
+      "realms": ["work"],
+      "topics": ["grpc", "rpc"]
+    },
+    {
+      "id": "nd-grpc-retry-idempotent",
+      "title": "gRPC 非幂等写接口禁重试与 Keepalive 断链参数",
+      "summary": "仅对幂等读接口在 UNAVAILABLE 时自动重试，写接口禁重试；Keepalive 间隔需与服务端对齐防 GOAWAY。",
+      "content": "gRPC 重试规范与连接保活注意事项：自动重试策略只允许开启在幂等读方法且仅针对 UNAVAILABLE 错误码，最多重试 2 次并附带抖动退避，扣款与创建类非幂等写接口严禁配置自动重试以防重复落单；客户端 Keepalive ping 间隔不得低于服务端 PermitWithoutStream 下限，否则会触发 ENHANCE_YOUR_CALM 收到 GOAWAY 断链。",
+      "disclosure": "配置 gRPC 自动重试策略或排查 GOAWAY 异常断连时",
+      "realms": ["work"],
+      "topics": ["grpc", "resilience"]
+    },
+    {
+      "id": "nd-es-shard-1",
+      "title": "Elasticsearch 单分片 30-50GB 规划与 ILM 滚动",
+      "summary": "Elasticsearch 日志与检索索引控制单主分片在 30GB 至 50GB，由 ILM 按大小自动滚动。",
+      "content": "Elasticsearch 索引分片规划标准：单个主分片体积控制在 30GB 到 50GB 之间，不要按固定日期盲目切出大量几十 MB 的碎片索引；统一使用 ILM 策略在主分片达到 40GB 或满 30 天时自动 rollover 滚动新索引。",
+      "disclosure": "规划 Elasticsearch 索引主分片数量或配置 ILM 滚动阈值时",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "storage"]
+    },
+    {
+      "id": "nd-es-shard-2",
+      "title": "Elasticsearch 索引分片容量与 ILM rollover 规范",
+      "summary": "控制单分片 30-50GB，配合 ILM max_primary_shard_size 40GB 自动滚动。",
+      "content": "为了避免 Elasticsearch 集群元数据膨胀与堆内存耗尽，所有索引分片容量基线定为 30GB 至 50GB，通过 ILM rollover 设置 max_primary_shard_size: 40gb 自动切换写别名。",
+      "disclosure": "审查 Elasticsearch 集群分片数过多或 ILM 策略时",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "storage"]
+    },
+    {
+      "id": "nd-es-shard-3",
+      "title": "ES 索引分片大小控制与防碎片化笔记",
+      "summary": "Elasticsearch 单分片保持 30-50GB 黄金区间，按大小 ILM 滚动替代纯按天建索引。",
+      "content": "Elasticsearch 索引规划笔记：小业务若按天切索引会产生大量极小分片拖慢集群恢复，应改用 ILM 按体积自动滚动，使每个主分片落在 30GB 至 50GB 黄金区间内。",
+      "disclosure": "治理 Elasticsearch 小分片过多或调整索引模板时",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "storage"]
+    },
+    {
+      "id": "nd-es-shard-4",
+      "title": "Elasticsearch 主分片体积基线备忘",
+      "summary": "ES 单主分片目标 30-50GB，单节点每 GB JVM 堆内存不超过 20 个分片。",
+      "content": "备忘：Elasticsearch 索引分片规划按单主分片 30-50GB 估算并配合 ILM 按大小滚动，同时保证数据节点每 1GB JVM 堆内存承载的分片总数不超过 20 个。",
+      "disclosure": "评估 Elasticsearch 集群容量与分片上限时",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "storage"]
+    },
+    {
+      "id": "nd-es-shard-5",
+      "title": "Elasticsearch 30-50GB Shard Sizing and ILM Rollover",
+      "summary": "Keep Elasticsearch primary shards between 30GB and 50GB using size-based ILM rollover.",
+      "content": "Elasticsearch 索引分片规划基线：size primary shards to 30-50GB and use ILM rollover at 40GB instead of fixed daily indices.",
+      "disclosure": "When sizing Elasticsearch index shards and configuring ILM rollover",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "storage"]
+    },
+    {
+      "id": "nd-es-disk-watermark",
+      "title": "Elasticsearch 磁盘高水位线只读锁与批量写入拒绝排查",
+      "summary": "磁盘超 95% 洪水水位会触发 read_only_allow_delete 锁死写入，扩容后须手动清除索引只读标记。",
+      "content": "Elasticsearch 写入异常排查高频坑点：数据节点磁盘占用超过 85% 停止分配新分片，超过 95% 洪水水位线时集群会自动给索引打上 index.blocks.read_only_allow_delete=true 导致所有 bulk 写入报 429/403 拒绝；清理磁盘或扩容后，必须显式调用索引设置 API 将该只读锁改回 null 并核查 write 线程池队列拒绝计数。",
+      "disclosure": "排查 Elasticsearch bulk 写入报只读异常或磁盘水位线告警时",
+      "realms": ["work"],
+      "topics": ["elasticsearch", "incident"]
+    },
+    {
+      "id": "nd-ev-charge-1",
+      "title": "电动车高速长途 20%-80% 区间快充习惯",
+      "summary": "跑高速长途优先在电量剩余 20% 时进服务区补能至 80%，避开 80% 后涓流降功率浪费时间。",
+      "content": "电动车长途高速出行补能策略：尽量把每次服务区快充区间控制在 20% 到 80% 之间，此区间充电功率最高、约 25 分钟即可补完；超过 80% 会切入低功率涓流阶段，赶路时没必要硬充到 100%。",
+      "disclosure": "规划电动车高速长途补能停靠点与充电电量区间时",
+      "realms": ["personal"],
+      "topics": ["ev", "travel"]
+    },
+    {
+      "id": "nd-ev-charge-2",
+      "title": "电车跑长途高效补能区间备忘",
+      "summary": "高速快充做到 20% 充到 80% 就走，比充到满电更省总行程时间。",
+      "content": "长途自驾实测经验：电动车在高速服务区快充保持 20% 至 80% 区间效率最高，宁可多停一次短充也不要在最后 20% 慢速涓流区排队耗时间。",
+      "disclosure": "安排电动车长途高速服务区充电节奏时",
+      "realms": ["personal"],
+      "topics": ["ev", "travel"]
+    },
+    {
+      "id": "nd-ev-charge-3",
+      "title": "电动车高速服务区快充策略笔记",
+      "summary": "电量剩 20% 进站快充到 80% 出发，兼顾充电速度与冗余安全电量。",
+      "content": "跑跨省高速时给电动车预留 20% 安全余量避免服务区坏桩焦虑，插枪快充到 80% 功率开始明显掉档时立刻拔枪出发，综合耗时最短且对电池友好。",
+      "disclosure": "核对电动车高速补能安全余量与拔枪时机时",
+      "realms": ["personal"],
+      "topics": ["ev", "travel"]
+    },
+    {
+      "id": "nd-ev-charge-4",
+      "title": "长途自驾电车 20% 到 80% 快充法则",
+      "summary": "日常长途快充窗口固定在 20%-80%，避开 80% 以上低效涓流充电。",
+      "content": "个人电动车长途补能法则：高速服务区快充只补 20% 到 80% 的高功率甜蜜区，既避开低电量焦虑又避开 80% 以后耗时翻倍的涓流末段。",
+      "disclosure": "制定电动车跨城长途充电计划时",
+      "realms": ["personal"],
+      "topics": ["ev", "travel"]
+    },
+    {
+      "id": "nd-ev-charge-5",
+      "title": "电车高速补能效率总结（避开 80% 后涓流）",
+      "summary": "高速快充集中在 20% 至 80% 电量区间，平均单次补能 25 分钟。",
+      "content": "总结前几次电动车高速长途补能记录：保持 20% 进站、80% 离站的节奏最省时间，平均每次停靠约 25 分钟，比强行充满 100% 节省近半小时。",
+      "disclosure": "回顾电动车长途快充耗时与电量窗口时",
+      "realms": ["personal"],
+      "topics": ["ev", "travel"]
+    },
+    {
+      "id": "nd-ev-winter-preheat",
+      "title": "电动车严寒低温电池预热与胎压对续航的影响",
+      "summary": "零下低温出行前用家充预约电池预热与座椅加热替代高风量空调，冷车胎压补足至 2.6 bar 可稳住续航。",
+      "content": "电动车严寒低温长途续航注意事项：气温低于 0°C 时直接出发会让电池内阻升高、前期能耗暴涨，出发前 20 分钟应插着家充桩远程开启电池预热与座舱预暖；行驶中多用方向盘与座椅加热减少 PTC 制热耗电，并将冷车胎压补足到 2.6 bar 以降低滚动阻力、守住低温高速续航。",
+      "disclosure": "准备电动车严寒低温长途出行或排查低温掉电快时",
+      "realms": ["personal"],
+      "topics": ["ev", "cold-weather"]
+    },
+    {
+      "id": "link-invoice-engine",
+      "title": "跨境开票引擎欧盟 VAT 税率校验逻辑",
+      "summary": "跨境开票按买方国家码与 VIES 税号状态实时计算欧盟 VAT 税率，逆向征税单据附免税声明。",
+      "content": "跨境开票引擎在生成商业票据前调用 VIES 网关核验欧盟企业 VAT 税号有效性：校验通过且属跨国 B2B 交易时应用逆向征税 0% 税率并写入法律声明，个人买家则按收货地标准增值税档位计税。",
+      "disclosure": "排查跨境开票引擎欧盟 VAT 税率计算或逆向征税规则时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["billing", "tax"],
+      "links": ["link-fx-settlement"]
+    },
+    {
+      "id": "link-fx-settlement",
+      "title": "多币种汇率锁价窗口与 T+1 清算规则",
+      "summary": "外币收单锁价窗口 15 分钟，每日 17:00 按合作银行中间价执行 T+1 轧差清算。",
+      "content": "多币种资金清算通道为每笔外币收单提供 15 分钟牌价锁定窗口，超时需重新报价；每日北京时间 17:00 截单汇总，按合作银行当日中间价完成 T+1 净额轧差划拨。",
+      "disclosure": "核对多币种汇率锁价有效期或 T+1 轧差清算时点时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["fx", "settlement"]
+    },
+    {
+      "id": "link-catalog-tokenizer",
+      "title": "商品搜索分词词典热加载与停用词更新",
+      "summary": "运营后台发布新品牌词后 60 秒内通过配置中心热重载词典，无需重启检索节点。",
+      "content": "电商检索节点的自定义分词词典与停用词表托管在配置中心，新增品牌名或专有型号发布后，各节点于 60 秒内完成增量拉取与双缓冲热切换，全程零重启。",
+      "disclosure": "维护商品搜索自定义词典或停用词热更新时",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["search", "tokenizer"],
+      "links": ["link-pinyin-fallback"]
+    },
+    {
+      "id": "link-pinyin-fallback",
+      "title": "移动端首字母拼音纠错与零结果降级策略",
+      "summary": "移动端输入全拼或首字母缩写无命中时自动走拼音纠错召回，并附原词恢复提示。",
+      "content": "移动端用户频繁输入首字母缩写或误拼全拼，当主查询返回零结果时自动触发拼音纠错管线生成前 2 个高置信候选词重新召回，同时保留一键按原输入重搜的退路。",
+      "disclosure": "调试移动端首字母拼音纠错或零结果降级体验时",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["search", "mobile"]
+    },
+    {
+      "id": "link-sso-saml-assert",
+      "title": "企业单点登录 SAML 断言验签与时钟偏移容忍",
+      "summary": "SAML 2.0 断言强制校验 IdP 签名证书与 Audience，NotBefore/NotOnOrAfter 容忍 60 秒时钟偏移。",
+      "content": "企业单点登录回调端严格校验 SAML 2.0 断言 XML 签名与受众字段 Audience，拒收未签名响应；考虑客户 IdP 服务器时间误差，断言有效期前后统一容忍 60 秒时钟偏移。",
+      "disclosure": "排查企业单点登录 SAML 验签失败或时间偏移报错时",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["sso", "security"],
+      "links": ["link-scim-offboard"]
+    },
+    {
+      "id": "link-scim-offboard",
+      "title": "员工离职同步吊销令牌与资产交接清点",
+      "summary": "人事系统推送离职事件后 5 分钟内吊销活跃会话与个人令牌，并冻结邮箱转归档交接。",
+      "content": "人员退出流程由目录同步任务自动驱动：收到离职禁用信号后 5 分钟内吊销其所有活跃浏览器会话与个人令牌，共享文档归属权移交直属主管，邮箱账号冻结保留 30 天备查。",
+      "disclosure": "检查员工离职自动封禁会话与资产交接步骤时",
+      "realms": ["work"],
+      "projects": ["harbor-ui"],
+      "topics": ["iam", "security"]
+    },
+    {
+      "id": "link-hls-packager",
+      "title": "点播视频 HLS 分片时长与自适应码率清单",
+      "summary": "点播转码输出 4 秒关键帧对齐 TS 分片，生成 480p/720p/1080p 三档自适应 m3u8 清单。",
+      "content": "视频转码集群对点播素材按 4 秒固定 GOP 切分关键帧对齐片段，同步封装 480p、720p 与 1080p 三档自适应码率主清单，兼顾弱网首帧起播速度与高清清晰度。",
+      "disclosure": "调整点播视频 HLS 切片长度或自适应码率档位时",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["media", "streaming"],
+      "links": ["link-subtitle-vtt"]
+    },
+    {
+      "id": "link-subtitle-vtt",
+      "title": "WebVTT 多语字幕轨时间轴偏移修正与字体回退",
+      "summary": "WebVTT 字幕统一转 UTF-8 无 BOM 并修正片头时间轴偏移，播放器配置中日韩字体回退栈。",
+      "content": "外挂 WebVTT 多语字幕轨入库前自动转码为 UTF-8 无 BOM 格式，按片头时长批量修正时间轴偏移毫秒数；播放端渲染层配置中日韩无衬线字体回退栈避免生僻字缺字成方块。",
+      "disclosure": "处理 WebVTT 多语字幕时间轴错位或字体渲染缺字时",
+      "realms": ["work"],
+      "projects": ["kestrel-api"],
+      "topics": ["media", "subtitle"]
+    },
+    {
+      "id": "link-compliance-export",
+      "title": "合规审计数据包季度导出与摘要签名打包脚本",
+      "summary": "每季度末运行导出脚本生成压缩合规包，附带 SHA-256 清单与分离签名供外审验真。",
+      "content": "每季度最后一个工作日执行合规审计数据包导出脚本，汇总只读台账为只增 tar.zst 压缩包，同时输出逐文件 SHA-256 校验清单与分离数字签名交付外部审计团队留档。",
+      "disclosure": "执行季度合规审计数据包导出或摘要签名打包时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["compliance", "audit"],
+      "links": ["link-kms-verify-key", "link-retention-legal-hold"]
+    },
+    {
+      "id": "link-kms-verify-key",
+      "title": "离线验签公钥指纹存放与年度轮换核验单",
+      "summary": "验签公钥指纹刻录在只读硬件介质并抄送安全官，每年 1 月完成轮换交叉签发。",
+      "content": "外审用于核对文件真实性的离线验签公钥指纹由安全官与架构负责人双人复核登记，原始公钥存放于只读硬件介质并在每年 1 月例行轮换后出具交叉签发核验单。",
+      "disclosure": "查找离线验签公钥指纹或执行年度公钥轮换核验时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["crypto", "compliance"]
+    },
+    {
+      "id": "link-retention-legal-hold",
+      "title": "司法保全冻结标签生效期间禁止自动清理",
+      "summary": "一旦记录被标上 legal_hold 冻结标记，所有定时清理与覆盖任务必须无条件跳过。",
+      "content": "法务部门下发案件保全通知后，对应批次记录需立即打上 legal_hold 冻结标签；冻结未解除前，任何定时清理、压缩覆盖或空间回收作业都必须跳过受保护对象直至法务书面解冻。",
+      "disclosure": "确认司法保全冻结状态或豁免自动清理任务时",
+      "realms": ["work"],
+      "projects": ["nebulapay"],
+      "topics": ["legal", "compliance"]
+    },
+    {
+      "id": "sc-proj-port-atlas",
+      "title": "本地联调监听端口与热重载命令",
+      "summary": "AtlasPay 本地开发服务固定监听 127.0.0.1:4100，使用 pnpm dev:atlas 启动热重载。",
+      "content": "在本地启动联调服务时，端口固定绑定 127.0.0.1:4100，执行 pnpm dev:atlas 开启热重载并自动挂接模拟支付网关；若端口被占用先释放旧进程，不要随意改动默认端口以免回调失效。",
+      "disclosure": "启动本地联调服务或核对监听端口与热重载命令时",
+      "realms": ["work"],
+      "projects": ["atlas-pay"],
+      "topics": ["dev", "local"]
+    },
+    {
+      "id": "sc-proj-port-orion",
+      "title": "本地联调监听端口与热重载命令",
+      "summary": "OrionDocs 本地开发服务固定监听 127.0.0.1:4200，使用 pnpm dev:orion 启动热重载。",
+      "content": "在本地启动联调服务时，端口固定绑定 127.0.0.1:4200，执行 pnpm dev:orion 开启热重载并自动加载示例文档索引；若端口被占用先释放旧进程，不要随意改动默认端口以免预览失效。",
+      "disclosure": "启动本地联调服务或核对监听端口与热重载命令时",
+      "realms": ["work"],
+      "projects": ["orion-docs"],
+      "topics": ["dev", "local"]
+    },
+    {
+      "id": "sc-proj-test-atlas",
+      "title": "提测前自动化校验与覆盖率门槛",
+      "summary": "AtlasPay 提测前运行 pnpm check:atlas，核心账务模块行覆盖率门槛不得低于 85%。",
+      "content": "每次提测或开 PR 前必须本地跑通自动化校验脚本 pnpm check:atlas，确认类型检查、静态扫描与核心账务单元测试全部通过，且语句覆盖率门槛维持在 85% 以上。",
+      "disclosure": "执行提测前自动化校验或确认测试覆盖率门槛时",
+      "realms": ["work"],
+      "projects": ["atlas-pay"],
+      "topics": ["testing", "quality"]
+    },
+    {
+      "id": "sc-proj-test-orion",
+      "title": "提测前自动化校验与覆盖率门槛",
+      "summary": "OrionDocs 提测前运行 pnpm check:orion，解析器模块行覆盖率门槛不得低于 75%。",
+      "content": "每次提测或开 PR 前必须本地跑通自动化校验脚本 pnpm check:orion，确认类型检查、静态扫描与文档解析单元测试全部通过，且语句覆盖率门槛维持在 75% 以上。",
+      "disclosure": "执行提测前自动化校验或确认测试覆盖率门槛时",
+      "realms": ["work"],
+      "projects": ["orion-docs"],
+      "topics": ["testing", "quality"]
+    },
+    {
+      "id": "sc-env-container-mac",
+      "title": "本机容器引擎启动与套接字路径",
+      "summary": "工作站通过 OrbStack 启动容器引擎，默认套接字路径位于 ~/.orbstack/run/docker.sock。",
+      "content": "在本机启动容器引擎时统一使用 OrbStack 后台守护，客户端工具通过 DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock 连接默认套接字路径，无需手工分配虚拟机磁盘镜像。",
+      "disclosure": "在本机启动容器引擎或配置容器套接字路径时",
+      "envs": ["mac"],
+      "realms": ["work"],
+      "topics": ["container", "workstation"]
+    },
+    {
+      "id": "sc-env-container-linux",
+      "title": "本机容器引擎启动与套接字路径",
+      "summary": "工作站通过无根 Podman systemd 用户服务启动容器引擎，套接字位于 /run/user/1000/podman/podman.sock。",
+      "content": "在本机启动容器引擎时统一使用无根 Podman systemd 用户服务（systemctl --user start podman.socket），客户端通过 DOCKER_HOST=unix:///run/user/1000/podman/podman.sock 连接套接字路径。",
+      "disclosure": "在本机启动容器引擎或配置容器套接字路径时",
+      "envs": ["linux"],
+      "realms": ["work"],
+      "topics": ["container", "workstation"]
+    },
+    {
+      "id": "sc-env-clipboard-mac",
+      "title": "终端剪贴板读写与管道复制命令",
+      "summary": "终端管道复制输出到系统剪贴板使用 pbcopy，从系统剪贴板读取纯文本使用 pbpaste。",
+      "content": "在命令行中将标准输出直接写入系统剪贴板时经管道传给 pbcopy，从剪贴板取回纯文本内容使用 pbpaste；脚本封装复制快捷命令时优先检测 pbcopy 是否可用。",
+      "disclosure": "在终端通过管道读写系统剪贴板内容时",
+      "envs": ["mac"],
+      "realms": ["work"],
+      "topics": ["cli", "workstation"]
+    },
+    {
+      "id": "sc-env-clipboard-linux",
+      "title": "终端剪贴板读写与管道复制命令",
+      "summary": "终端管道复制输出到系统剪贴板使用 wl-copy（X11 回退 xclip -selection clipboard），读取用 wl-paste。",
+      "content": "在命令行中将标准输出直接写入系统剪贴板时经管道传给 wl-copy（无 Wayland 时回退 xclip -selection clipboard），从剪贴板取回纯文本内容使用 wl-paste；脚本封装复制快捷命令时优先检测会话协议。",
+      "disclosure": "在终端通过管道读写系统剪贴板内容时",
+      "envs": ["linux"],
+      "realms": ["work"],
+      "topics": ["cli", "workstation"]
     }
   ],
   "queries": [
@@ -594,6 +1401,294 @@
       "category": "long-tail-detail",
       "query": "定期备份与恢复校验方案",
       "expectedIds": ["db-backup-verify", "home-nas-backup"]
+    },
+    {
+      "id": "q-multi-obs-logging",
+      "category": "multi-answer",
+      "query": "服务日志格式与 OpenTelemetry 链路追踪归档规范",
+      "expectedIds": ["obs-structured-log", "obs-otel-sampling", "obs-log-retention"]
+    },
+    {
+      "id": "q-multi-edge-resilience",
+      "category": "multi-answer",
+      "query": "接口限流 429 配额与下游熔断降级兜底策略",
+      "expectedIds": ["edge-rate-limit", "edge-circuit-breaker", "edge-fallback-cache"]
+    },
+    {
+      "id": "q-multi-feature-flags",
+      "category": "multi-answer",
+      "query": "功能开关命名生命周期与流量分桶实验规范",
+      "expectedIds": ["flag-naming-lifecycle", "flag-ab-bucketing"]
+    },
+    {
+      "id": "q-multi-queue-dlq",
+      "category": "multi-answer",
+      "query": "异步任务队列背压限流、毒丸隔离与死信重放流程",
+      "expectedIds": ["queue-backpressure", "queue-dlq-replay", "queue-poison-pill"]
+    },
+    {
+      "id": "q-multi-container-sec",
+      "category": "multi-answer",
+      "query": "生产容器基础镜像非 root 规范与 SBOM 漏洞扫描",
+      "expectedIds": ["container-distroless-base", "container-sbom-scan"]
+    },
+    {
+      "id": "q-multi-oncall-process",
+      "category": "multi-answer",
+      "query": "值班故障分级响应、状态通报与无指责复盘流程",
+      "expectedIds": ["oncall-severity-sla", "oncall-status-comms", "oncall-blameless-postmortem"]
+    },
+    {
+      "id": "q-multi-web-a11y-i18n",
+      "category": "multi-answer",
+      "query": "前端无障碍键盘焦点与多语言日期货币格式化规范",
+      "expectedIds": ["a11y-keyboard-focus", "i18n-date-currency"]
+    },
+    {
+      "id": "q-multi-home-filters",
+      "category": "multi-answer",
+      "query": "家里净水器滤芯与新风系统滤网更换维护周期",
+      "expectedIds": ["home-water-filter", "home-fresh-air-filter"]
+    },
+    {
+      "id": "q-nd-s3",
+      "category": "near-duplicate",
+      "query": "S3 对象存储冷热分层生命周期规则",
+      "expectedIds": ["nd-s3-min-billing"],
+      "nearDuplicateClusterIds": [
+        "nd-s3-tier-1",
+        "nd-s3-tier-2",
+        "nd-s3-tier-3",
+        "nd-s3-tier-4",
+        "nd-s3-tier-5"
+      ],
+      "distinctAspectId": "nd-s3-min-billing"
+    },
+    {
+      "id": "q-nd-clickhouse",
+      "category": "near-duplicate",
+      "query": "ClickHouse 埋点表分区与 TTL 生命周期管理",
+      "expectedIds": ["nd-ch-too-many-parts"],
+      "nearDuplicateClusterIds": [
+        "nd-ch-ttl-1",
+        "nd-ch-ttl-2",
+        "nd-ch-ttl-3",
+        "nd-ch-ttl-4",
+        "nd-ch-ttl-5"
+      ],
+      "distinctAspectId": "nd-ch-too-many-parts"
+    },
+    {
+      "id": "q-nd-sentry",
+      "category": "near-duplicate",
+      "query": "Sentry 异常监控告警聚合与线上排障配置",
+      "expectedIds": ["nd-sentry-sourcemap-quota"],
+      "nearDuplicateClusterIds": [
+        "nd-sentry-fp-1",
+        "nd-sentry-fp-2",
+        "nd-sentry-fp-3",
+        "nd-sentry-fp-4",
+        "nd-sentry-fp-5"
+      ],
+      "distinctAspectId": "nd-sentry-sourcemap-quota"
+    },
+    {
+      "id": "q-nd-terraform",
+      "category": "near-duplicate",
+      "query": "Terraform 远程状态管理与并发变更规范",
+      "expectedIds": ["nd-tf-drift-import"],
+      "nearDuplicateClusterIds": [
+        "nd-tf-lock-1",
+        "nd-tf-lock-2",
+        "nd-tf-lock-3",
+        "nd-tf-lock-4",
+        "nd-tf-lock-5"
+      ],
+      "distinctAspectId": "nd-tf-drift-import"
+    },
+    {
+      "id": "q-nd-cdn",
+      "category": "near-duplicate",
+      "query": "CDN 静态资源缓存策略与刷新注意事项",
+      "expectedIds": ["nd-cdn-purge-limit"],
+      "nearDuplicateClusterIds": [
+        "nd-cdn-cache-1",
+        "nd-cdn-cache-2",
+        "nd-cdn-cache-3",
+        "nd-cdn-cache-4",
+        "nd-cdn-cache-5"
+      ],
+      "distinctAspectId": "nd-cdn-purge-limit"
+    },
+    {
+      "id": "q-nd-grpc",
+      "category": "near-duplicate",
+      "query": "gRPC 服务调用超时截止时间与重试规范",
+      "expectedIds": ["nd-grpc-retry-idempotent"],
+      "nearDuplicateClusterIds": [
+        "nd-grpc-deadline-1",
+        "nd-grpc-deadline-2",
+        "nd-grpc-deadline-3",
+        "nd-grpc-deadline-4",
+        "nd-grpc-deadline-5"
+      ],
+      "distinctAspectId": "nd-grpc-retry-idempotent"
+    },
+    {
+      "id": "q-nd-elasticsearch",
+      "category": "near-duplicate",
+      "query": "Elasticsearch 索引分片规划与写入异常排查",
+      "expectedIds": ["nd-es-disk-watermark"],
+      "nearDuplicateClusterIds": [
+        "nd-es-shard-1",
+        "nd-es-shard-2",
+        "nd-es-shard-3",
+        "nd-es-shard-4",
+        "nd-es-shard-5"
+      ],
+      "distinctAspectId": "nd-es-disk-watermark"
+    },
+    {
+      "id": "q-nd-ev-trip",
+      "category": "near-duplicate",
+      "query": "电动车长途高速补能与严寒低温续航注意事项",
+      "expectedIds": ["nd-ev-winter-preheat"],
+      "nearDuplicateClusterIds": [
+        "nd-ev-charge-1",
+        "nd-ev-charge-2",
+        "nd-ev-charge-3",
+        "nd-ev-charge-4",
+        "nd-ev-charge-5"
+      ],
+      "distinctAspectId": "nd-ev-winter-preheat"
+    },
+    {
+      "id": "q-link-out-db-pool",
+      "category": "wiki-link",
+      "query": "PgBouncer transaction idleTimeout 连接池上限 24",
+      "expectedIds": ["db-pool-billing", "db-replica-lag"],
+      "directHitIds": ["db-pool-billing"],
+      "linkTargetIds": ["db-replica-lag"]
+    },
+    {
+      "id": "q-link-in-db-replica",
+      "category": "wiki-link",
+      "query": "pg_stat_replication replay_lag VACUUM",
+      "expectedIds": ["db-replica-lag", "db-pool-billing"],
+      "directHitIds": ["db-replica-lag"],
+      "linkTargetIds": ["db-pool-billing"]
+    },
+    {
+      "id": "q-link-out-nginx-502",
+      "category": "wiki-link",
+      "query": "502 preStop kube-proxy proxy_read_timeout 摘流",
+      "expectedIds": ["nginx-ingress-502", "nginx-tls-cert-renewal"],
+      "directHitIds": ["nginx-ingress-502"],
+      "linkTargetIds": ["nginx-tls-cert-renewal"]
+    },
+    {
+      "id": "q-link-out-invoice-fx",
+      "category": "wiki-link",
+      "query": "跨境开票引擎欧盟 VAT 税率校验逻辑",
+      "expectedIds": ["link-invoice-engine", "link-fx-settlement"],
+      "directHitIds": ["link-invoice-engine"],
+      "linkTargetIds": ["link-fx-settlement"]
+    },
+    {
+      "id": "q-link-in-pinyin-dict",
+      "category": "wiki-link",
+      "query": "移动端首字母拼音纠错零结果降级策略",
+      "expectedIds": ["link-pinyin-fallback", "link-catalog-tokenizer"],
+      "directHitIds": ["link-pinyin-fallback"],
+      "linkTargetIds": ["link-catalog-tokenizer"]
+    },
+    {
+      "id": "q-link-out-saml-scim",
+      "category": "wiki-link",
+      "query": "企业单点登录 SAML 断言验签时钟偏移容忍",
+      "expectedIds": ["link-sso-saml-assert", "link-scim-offboard"],
+      "directHitIds": ["link-sso-saml-assert"],
+      "linkTargetIds": ["link-scim-offboard"]
+    },
+    {
+      "id": "q-link-in-vtt-hls",
+      "category": "wiki-link",
+      "query": "WebVTT 多语字幕轨时间轴偏移修正字体回退",
+      "expectedIds": ["link-subtitle-vtt", "link-hls-packager"],
+      "directHitIds": ["link-subtitle-vtt"],
+      "linkTargetIds": ["link-hls-packager"]
+    },
+    {
+      "id": "q-link-hub-compliance",
+      "category": "wiki-link",
+      "query": "合规审计数据包季度导出摘要签名打包脚本",
+      "expectedIds": ["link-compliance-export", "link-kms-verify-key", "link-retention-legal-hold"],
+      "directHitIds": ["link-compliance-export"],
+      "linkTargetIds": ["link-kms-verify-key", "link-retention-legal-hold"]
+    },
+    {
+      "id": "q-scene-proj-port-atlas",
+      "category": "scene-conflict",
+      "query": "本地联调监听端口与热重载命令",
+      "expectedIds": ["sc-proj-port-atlas"],
+      "focus": { "projects": ["atlas-pay"] },
+      "conflictDistractorIds": ["sc-proj-port-orion"]
+    },
+    {
+      "id": "q-scene-proj-port-orion",
+      "category": "scene-conflict",
+      "query": "本地联调监听端口与热重载命令",
+      "expectedIds": ["sc-proj-port-orion"],
+      "focus": { "projects": ["orion-docs"] },
+      "conflictDistractorIds": ["sc-proj-port-atlas"]
+    },
+    {
+      "id": "q-scene-proj-test-atlas",
+      "category": "scene-conflict",
+      "query": "提测前自动化校验与覆盖率门槛",
+      "expectedIds": ["sc-proj-test-atlas"],
+      "focus": { "projects": ["atlas-pay"] },
+      "conflictDistractorIds": ["sc-proj-test-orion"]
+    },
+    {
+      "id": "q-scene-proj-test-orion",
+      "category": "scene-conflict",
+      "query": "提测前自动化校验与覆盖率门槛",
+      "expectedIds": ["sc-proj-test-orion"],
+      "focus": { "projects": ["orion-docs"] },
+      "conflictDistractorIds": ["sc-proj-test-atlas"]
+    },
+    {
+      "id": "q-scene-env-container-mac",
+      "category": "scene-conflict",
+      "query": "本机容器引擎启动与套接字路径",
+      "expectedIds": ["sc-env-container-mac"],
+      "focus": { "envs": ["mac"] },
+      "conflictDistractorIds": ["sc-env-container-linux"]
+    },
+    {
+      "id": "q-scene-env-container-linux",
+      "category": "scene-conflict",
+      "query": "本机容器引擎启动与套接字路径",
+      "expectedIds": ["sc-env-container-linux"],
+      "focus": { "envs": ["linux"] },
+      "conflictDistractorIds": ["sc-env-container-mac"]
+    },
+    {
+      "id": "q-scene-env-clipboard-mac",
+      "category": "scene-conflict",
+      "query": "终端剪贴板读写与管道复制命令",
+      "expectedIds": ["sc-env-clipboard-mac"],
+      "focus": { "envs": ["mac"] },
+      "conflictDistractorIds": ["sc-env-clipboard-linux"]
+    },
+    {
+      "id": "q-scene-env-clipboard-linux",
+      "category": "scene-conflict",
+      "query": "终端剪贴板读写与管道复制命令",
+      "expectedIds": ["sc-env-clipboard-linux"],
+      "focus": { "envs": ["linux"] },
+      "conflictDistractorIds": ["sc-env-clipboard-mac"]
     }
   ],
   "offTopicQueries": [

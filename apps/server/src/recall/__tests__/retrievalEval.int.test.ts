@@ -1,6 +1,7 @@
 import { UpdateEntryRequest } from '@kioku/contracts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import type { SceneFocus } from '../../access/scope'
 import type { Database } from '../../db/client'
 import { embedEntryIds } from '../../embedding/worker'
 import { EntryService } from '../../memory/service'
@@ -15,31 +16,99 @@ import { startFakeOpenAi, type FakeOpenAiServer } from '../../testing/fakeOpenAi
 import { recallEntries } from '../recall'
 import rawCorpus from './fixtures/retrievalEvalCorpus.json'
 import {
+  CORE_RETRIEVAL_QUERY_CATEGORIES,
   deterministicBilingualVector,
+  evaluateNearDuplicateSlice,
   evaluateRetrievalRun,
+  evaluateSceneConflictSlice,
+  evaluateWikiLinkSlice,
   formatEvalReport,
+  formatNearDuplicateReport,
   validateRetrievalCorpus,
   type RankedRetrievalHit,
   type RetrievalEvalCorpus,
+  type RetrievalQueryCase,
+  type RetrievalQueryFocus,
   type RetrievalThresholds,
 } from './retrievalEvalMetrics'
 
 const corpus = rawCorpus as RetrievalEvalCorpus
+const CORE_CATEGORY_SET = new Set<string>(CORE_RETRIEVAL_QUERY_CATEGORIES)
+const coreQueries = corpus.queries.filter((q) => CORE_CATEGORY_SET.has(q.category))
+const multiAnswerQueries = corpus.queries.filter((q) => q.category === 'multi-answer')
+const nearDuplicateQueries = corpus.queries.filter((q) => q.category === 'near-duplicate')
+const wikiLinkQueries = corpus.queries.filter((q) => q.category === 'wiki-link')
+const sceneConflictQueries = corpus.queries.filter((q) => q.category === 'scene-conflict')
 
-const NEUTRAL_FOCUS = { envs: [], realms: [], projects: [], runtimes: [] }
+const NEUTRAL_FOCUS: SceneFocus = { envs: [], realms: [], projects: [], runtimes: [] }
 // 带强场景加分（work + nebulapay，最高 +0.25）的焦点，用于验证无关查询被 RELEVANCE_FLOOR 拦截
-const BOOSTED_WORK_FOCUS = { envs: [], realms: ['work'], projects: ['nebulapay'], runtimes: [] }
+const BOOSTED_WORK_FOCUS: SceneFocus = {
+  envs: [],
+  realms: ['work'],
+  projects: ['nebulapay'],
+  runtimes: [],
+}
 const EVAL_LIMIT = 5
-const EVAL_TIMEOUT_MS = 30_000
+const NEAR_DUPLICATE_LIMIT = 10
+const EVAL_TIMEOUT_MS = 45_000
 
-// 回归门禁下限：真实 PG + zhparser 实测基线（fulltext / hybrid 均为 0.969）向下取整留 0.05 余量
-const THRESHOLDS: Record<'fulltext' | 'hybrid', RetrievalThresholds> = {
+// 基础六切片回归下限：真实 PG + zhparser 实测基线（fulltext / hybrid 均为 0.969）向下取整留 0.05 余量
+const CORE_THRESHOLDS: Record<'fulltext' | 'hybrid', RetrievalThresholds> = {
   fulltext: { hit1: 0.91, hit3: 0.91, mrr: 0.91, recall5: 0.91 },
   hybrid: { hit1: 0.91, hit3: 0.91, mrr: 0.91, recall5: 0.91 },
 }
 
+// 多答案切片下限（离线估算均为 1.000；为真实 PG + zhparser 分词差异预留保守余量，同时保证单答案退化可证伪）
+const MULTI_ANSWER_THRESHOLDS: Record<
+  'fulltext' | 'hybrid',
+  RetrievalThresholds & { completeAt5: number }
+> = {
+  fulltext: { hit1: 0.85, hit3: 0.85, mrr: 0.85, recall5: 0.85, completeAt5: 0.75 },
+  hybrid: { hit1: 0.85, hit3: 0.85, mrr: 0.85, recall5: 0.85, completeAt5: 0.75 },
+}
+
+// 近重复切片有效性门禁：验证近义簇稳定召回且不同侧面条目在 Top-10 可达（不预设 MMR 已存在，客观观测 Top-5 冗余占位与挤出率）
+const NEAR_DUPLICATE_THRESHOLDS = {
+  clusterHitAt5Rate: 0.85,
+  distinctHitAt10Rate: 0.85,
+} as const
+
+// 双链切片下限（hybrid 验证一跳双向扩散可达且不淹没直接命中；fulltext 验证直接命中不被扩散反超）
+const WIKI_LINK_THRESHOLDS = {
+  hybrid: {
+    hit1: 0.85,
+    recall5: 0.85,
+    directTop1Rate: 0.85,
+    directAboveLinkRate: 0.85,
+    linkTargetReachRate: 0.85,
+  },
+  fulltext: {
+    directTop1Rate: 0.85,
+    directAboveLinkRate: 0.85,
+  },
+} as const
+
+// 场景冲突切片下限：关闭场景亲和时对称成对查询最多命中一半（<= 0.50），故 0.85 下限对场景亲和具备强证伪力；无信号时全部成对条目须保留
+const SCENE_CONFLICT_THRESHOLDS = {
+  hit1: 0.85,
+  hit3: 0.9,
+  mrr: 0.85,
+  recall5: 0.9,
+  targetOutranksConflictRate: 0.85,
+  neutralBothRetainedRate: 1.0,
+} as const
+
+function resolveFocus(focus?: RetrievalQueryFocus): SceneFocus {
+  return {
+    envs: focus?.envs ?? [],
+    realms: focus?.realms ?? [],
+    projects: focus?.projects ?? [],
+    runtimes: focus?.runtimes ?? [],
+  }
+}
+
 describe.skipIf(!testDatabaseUrl)(
-  '检索回归评测：中英混合语料（真实 PostgreSQL / pgvector）',
+  '检索回归评测：中英混合与扩展切片语料（真实 PostgreSQL / pgvector）',
   () => {
     let database: Database | undefined
     let fakeAi: FakeOpenAiServer | undefined
@@ -109,21 +178,25 @@ describe.skipIf(!testDatabaseUrl)(
       await database?.close()
     })
 
-    async function runEvaluation(mode: 'fulltext' | 'hybrid') {
+    async function runQueryBatch(
+      queries: readonly RetrievalQueryCase[],
+      mode: 'fulltext' | 'hybrid',
+      options: { limit?: number; includeLinks?: boolean; useQueryFocus?: boolean } = {},
+    ) {
       const db = database!.db
       const ai = fakeAi!
       const embedReqBefore = ai.requests.filter((r) => r.path.endsWith('/embeddings')).length
       let degradedCount = 0
       let expectedSemanticHits = 0
-
       const resultsByQueryId = new Map<string, RankedRetrievalHit[]>()
-      for (const q of corpus.queries) {
+
+      for (const q of queries) {
         const expectedSet = new Set(q.expectedIds)
         const candidates = await recallEntries(db, masterKey, consoleScope, q.query, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
+          focus: options.useQueryFocus ? resolveFocus(q.focus) : NEUTRAL_FOCUS,
+          limit: options.limit ?? EVAL_LIMIT,
           useSemantic: mode === 'hybrid',
-          includeLinks: true,
+          includeLinks: options.includeLinks ?? true,
           onObserve: (obs) => {
             if (obs.degraded) degradedCount += 1
           },
@@ -139,6 +212,21 @@ describe.skipIf(!testDatabaseUrl)(
         }
         resultsByQueryId.set(q.id, mapped)
       }
+
+      const embedReqDelta =
+        ai.requests.filter((r) => r.path.endsWith('/embeddings')).length - embedReqBefore
+      return { resultsByQueryId, degradedCount, expectedSemanticHits, embedReqDelta }
+    }
+
+    async function runCoreEvaluation(mode: 'fulltext' | 'hybrid') {
+      const db = database!.db
+      const ai = fakeAi!
+      const embedReqBefore = ai.requests.filter((r) => r.path.endsWith('/embeddings')).length
+      const batch = await runQueryBatch(coreQueries, mode, {
+        limit: EVAL_LIMIT,
+        includeLinks: true,
+      })
+      let degradedCount = batch.degradedCount
 
       const offTopicLeaks: string[] = []
       const offTopicFocuses =
@@ -170,27 +258,28 @@ describe.skipIf(!testDatabaseUrl)(
 
       const embedReqDelta =
         ai.requests.filter((r) => r.path.endsWith('/embeddings')).length - embedReqBefore
-      const summary = evaluateRetrievalRun(corpus.queries, resultsByQueryId)
-      const report = formatEvalReport(mode, summary)
+      const summary = evaluateRetrievalRun(coreQueries, batch.resultsByQueryId)
+      const report = formatEvalReport(`core-${mode}`, summary)
       if (process.env.KIOKU_EVAL_REPORT === '1') {
         console.log(report)
       }
       return {
         summary,
         report,
-        resultsByQueryId,
+        resultsByQueryId: batch.resultsByQueryId,
         degradedCount,
-        expectedSemanticHits,
+        expectedSemanticHits: batch.expectedSemanticHits,
         embedReqDelta,
         offTopicLeaks,
       }
     }
 
     it(
-      '纯全文 BM25F（kioku_zh）不触发嵌入请求、满足回归下限且拦截无关查询',
+      '基础六切片：纯全文 BM25F（kioku_zh）不触发嵌入请求、满足回归下限且拦截无关查询',
       async () => {
-        const { summary, report, embedReqDelta, offTopicLeaks } = await runEvaluation('fulltext')
-        const floor = THRESHOLDS.fulltext
+        const { summary, report, embedReqDelta, offTopicLeaks } =
+          await runCoreEvaluation('fulltext')
+        const floor = CORE_THRESHOLDS.fulltext
         expect(embedReqDelta, '纯全文模式不应发起任何向量嵌入请求').toBe(0)
         expect(summary.hit1, report).toBeGreaterThanOrEqual(floor.hit1)
         expect(summary.hit3, report).toBeGreaterThanOrEqual(floor.hit3)
@@ -202,24 +291,24 @@ describe.skipIf(!testDatabaseUrl)(
     )
 
     it(
-      '混合召回（pgvector 离线哈希向量 + BM25F 融合）无静默降级、语义分实际参与融合且拦截无关查询（含 RELEVANCE_FLOOR）',
+      '基础六切片：混合召回（pgvector 离线哈希向量 + BM25F 融合）无静默降级、语义分实际参与融合且拦截无关查询（含 RELEVANCE_FLOOR）',
       async () => {
-        const fulltext = await runEvaluation('fulltext')
-        const hybrid = await runEvaluation('hybrid')
-        const floor = THRESHOLDS.hybrid
+        const fulltext = await runCoreEvaluation('fulltext')
+        const hybrid = await runCoreEvaluation('hybrid')
+        const floor = CORE_THRESHOLDS.hybrid
 
         expect(hybrid.degradedCount, '混合召回不允许静默降级回纯全文').toBe(0)
-        expect(hybrid.embedReqDelta, '全部查询与静音对照均应发起向量嵌入请求').toBe(
-          corpus.queries.length + corpus.offTopicQueries.length * 2,
+        expect(hybrid.embedReqDelta, '全部基础查询与静音对照均应发起向量嵌入请求').toBe(
+          coreQueries.length + corpus.offTopicQueries.length * 2,
         )
         expect(
           hybrid.expectedSemanticHits,
           '命中期望词条的查询必须实际经过语义向量路',
-        ).toBeGreaterThanOrEqual(Math.floor(corpus.queries.length * 0.9))
+        ).toBeGreaterThanOrEqual(Math.floor(coreQueries.length * 0.9))
 
         // 验证语义分实际参与 0.65*sem + 0.35*fts 融合打分，防止权重失效退回纯 BM25F 仍绿灯
         let scoreShiftedCount = 0
-        for (const q of corpus.queries) {
+        for (const q of coreQueries) {
           const expectedSet = new Set(q.expectedIds)
           const ftHit = fulltext.resultsByQueryId
             .get(q.id)
@@ -232,7 +321,7 @@ describe.skipIf(!testDatabaseUrl)(
         expect(
           scoreShiftedCount,
           '混合召回命中分应与纯 BM25F 存在由语义权重带来的实质分差',
-        ).toBeGreaterThanOrEqual(Math.floor(corpus.queries.length * 0.5))
+        ).toBeGreaterThanOrEqual(Math.floor(coreQueries.length * 0.5))
 
         expect(hybrid.summary.hit1, hybrid.report).toBeGreaterThanOrEqual(floor.hit1)
         expect(hybrid.summary.hit3, hybrid.report).toBeGreaterThanOrEqual(floor.hit3)
@@ -244,83 +333,214 @@ describe.skipIf(!testDatabaseUrl)(
     )
 
     it(
-      '真实语料下双链双向一跳扩散与场景亲和调制切实影响排序',
+      '扩展切片（多答案）：单查询命中全部多期望条目，满足 Recall@5 与完整命中门槛',
+      async () => {
+        for (const mode of ['fulltext', 'hybrid'] as const) {
+          const batch = await runQueryBatch(multiAnswerQueries, mode, {
+            limit: EVAL_LIMIT,
+            includeLinks: true,
+          })
+          const summary = evaluateRetrievalRun(multiAnswerQueries, batch.resultsByQueryId)
+          const report = formatEvalReport(`multi-answer-${mode}`, summary)
+          if (process.env.KIOKU_EVAL_REPORT === '1') {
+            console.log(report)
+          }
+
+          if (mode === 'fulltext') {
+            expect(batch.embedReqDelta, '纯全文模式不应发起向量嵌入请求').toBe(0)
+          } else {
+            expect(batch.degradedCount, '多答案混合召回不允许静默降级').toBe(0)
+            expect(batch.embedReqDelta).toBe(multiAnswerQueries.length)
+          }
+
+          const floor = MULTI_ANSWER_THRESHOLDS[mode]
+          expect(summary.hit1, report).toBeGreaterThanOrEqual(floor.hit1)
+          expect(summary.hit3, report).toBeGreaterThanOrEqual(floor.hit3)
+          expect(summary.mrr, report).toBeGreaterThanOrEqual(floor.mrr)
+          expect(summary.recall5, report).toBeGreaterThanOrEqual(floor.recall5)
+          expect(summary.completeAt5, report).toBeGreaterThanOrEqual(floor.completeAt5)
+        }
+      },
+      EVAL_TIMEOUT_MS,
+    )
+
+    it(
+      '扩展切片（近重复）：客观度量 Top-5 近义簇冗余占位率与不同侧面挤出情况，并验证不同侧面在 Top-10 可达',
+      async () => {
+        for (const mode of ['fulltext', 'hybrid'] as const) {
+          const batch = await runQueryBatch(nearDuplicateQueries, mode, {
+            limit: NEAR_DUPLICATE_LIMIT,
+            includeLinks: true,
+          })
+          const ndSummary = evaluateNearDuplicateSlice(nearDuplicateQueries, batch.resultsByQueryId)
+          const report = formatNearDuplicateReport(mode, ndSummary)
+          if (process.env.KIOKU_EVAL_REPORT === '1') {
+            console.log(report)
+          }
+
+          if (mode === 'fulltext') {
+            expect(batch.embedReqDelta, '纯全文模式不应发起向量嵌入请求').toBe(0)
+          } else {
+            expect(batch.degradedCount, '近重复混合召回不允许静默降级').toBe(0)
+            expect(batch.embedReqDelta).toBe(nearDuplicateQueries.length)
+          }
+
+          expect(ndSummary.clusterHitAt5Rate, report).toBeGreaterThanOrEqual(
+            NEAR_DUPLICATE_THRESHOLDS.clusterHitAt5Rate,
+          )
+          expect(ndSummary.distinctHitAt10Rate, report).toBeGreaterThanOrEqual(
+            NEAR_DUPLICATE_THRESHOLDS.distinctHitAt10Rate,
+          )
+          for (const detail of ndSummary.perQuery) {
+            expect(detail.top5Count, `${mode} ${detail.queryId} Top-5 窗口应填满`).toBe(EVAL_LIMIT)
+          }
+        }
+      },
+      EVAL_TIMEOUT_MS,
+    )
+
+    it(
+      '扩展切片（双链）：一跳双向扩散使链接目标可达且不淹没直接命中（含 includeLinks=false 对照）',
+      async () => {
+        const hyNoLinks = await runQueryBatch(wikiLinkQueries, 'hybrid', {
+          limit: EVAL_LIMIT,
+          includeLinks: false,
+        })
+        const hyWithLinks = await runQueryBatch(wikiLinkQueries, 'hybrid', {
+          limit: EVAL_LIMIT,
+          includeLinks: true,
+        })
+        expect(hyNoLinks.degradedCount, '双链对照查询不允许静默降级').toBe(0)
+        expect(hyWithLinks.degradedCount, '双链混合召回不允许静默降级').toBe(0)
+        expect(hyWithLinks.embedReqDelta).toBe(wikiLinkQueries.length)
+
+        const hyLinkSummary = evaluateWikiLinkSlice(
+          wikiLinkQueries,
+          hyWithLinks.resultsByQueryId,
+          hyNoLinks.resultsByQueryId,
+        )
+        const hyReport = formatEvalReport(
+          'wiki-link-hybrid',
+          evaluateRetrievalRun(wikiLinkQueries, hyWithLinks.resultsByQueryId),
+        )
+        if (process.env.KIOKU_EVAL_REPORT === '1') {
+          console.log(
+            `${hyReport}\n  link-metrics: directTop1=${hyLinkSummary.directTop1Rate.toFixed(3)} directAboveLink=${hyLinkSummary.directAboveLinkRate.toFixed(3)} reach=${hyLinkSummary.linkTargetReachRate.toFixed(3)} baselineLeak=${hyLinkSummary.baselineLeakCount}`,
+          )
+        }
+
+        expect(
+          hyLinkSummary.baselineLeakCount,
+          '关闭双链扩散时，期望双链目标不应提前出现在 Top-5',
+        ).toBe(0)
+        expect(hyLinkSummary.hit1, hyReport).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.hybrid.hit1,
+        )
+        expect(hyLinkSummary.recall5, hyReport).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.hybrid.recall5,
+        )
+        expect(hyLinkSummary.directTop1Rate, hyReport).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.hybrid.directTop1Rate,
+        )
+        expect(hyLinkSummary.directAboveLinkRate, hyReport).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.hybrid.directAboveLinkRate,
+        )
+        expect(hyLinkSummary.linkTargetReachRate, hyReport).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.hybrid.linkTargetReachRate,
+        )
+
+        // 纯全文路径同样验证双链扩散不反超直接命中
+        const ftWithLinks = await runQueryBatch(wikiLinkQueries, 'fulltext', {
+          limit: EVAL_LIMIT,
+          includeLinks: true,
+        })
+        expect(ftWithLinks.embedReqDelta).toBe(0)
+        const ftLinkSummary = evaluateWikiLinkSlice(wikiLinkQueries, ftWithLinks.resultsByQueryId)
+        expect(ftLinkSummary.directTop1Rate).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.fulltext.directTop1Rate,
+        )
+        expect(ftLinkSummary.directAboveLinkRate).toBeGreaterThanOrEqual(
+          WIKI_LINK_THRESHOLDS.fulltext.directAboveLinkRate,
+        )
+      },
+      EVAL_TIMEOUT_MS,
+    )
+
+    it(
+      '扩展切片（场景冲突）：project/env/realm 信号驱动正确场景优先，无场景信号时不误伤成对条目',
       async () => {
         const db = database!.db
+        const uniqueSceneQueryTexts = [...new Set(sceneConflictQueries.map((q) => q.query))]
 
-        // 出链扩散：db-pool-billing -> db-replica-lag（对照 includeLinks=false）
-        const dbOutQuery = 'PgBouncer transaction idleTimeout 连接池上限 24'
-        const dbNoLinks = await recallEntries(db, masterKey, consoleScope, dbOutQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: false,
-        })
-        expect(dbNoLinks.some((c) => corpusIdByShortId.get(c.shortId) === 'db-replica-lag')).toBe(
-          false,
-        )
+        for (const mode of ['fulltext', 'hybrid'] as const) {
+          const focusedBatch = await runQueryBatch(sceneConflictQueries, mode, {
+            limit: EVAL_LIMIT,
+            includeLinks: true,
+            useQueryFocus: true,
+          })
 
-        const dbCandidates = await recallEntries(db, masterKey, consoleScope, dbOutQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: true,
-        })
-        expect(corpusIdByShortId.get(dbCandidates[0]?.shortId ?? '')).toBe('db-pool-billing')
-        const replicaHit = dbCandidates.find(
-          (c) => corpusIdByShortId.get(c.shortId) === 'db-replica-lag',
-        )
-        expect(replicaHit?.via).toContain('link')
+          let neutralDegraded = 0
+          const neutralByQueryText = new Map<string, RankedRetrievalHit[]>()
+          for (const queryText of uniqueSceneQueryTexts) {
+            const candidates = await recallEntries(db, masterKey, consoleScope, queryText, {
+              focus: NEUTRAL_FOCUS,
+              limit: EVAL_LIMIT,
+              useSemantic: mode === 'hybrid',
+              includeLinks: true,
+              onObserve: (obs) => {
+                if (obs.degraded) neutralDegraded += 1
+              },
+            })
+            neutralByQueryText.set(
+              queryText,
+              candidates.map((candidate) => ({
+                corpusId: corpusIdByShortId.get(candidate.shortId) ?? candidate.shortId,
+                shortId: candidate.shortId,
+                score: candidate.score,
+                via: candidate.via,
+              })),
+            )
+          }
 
-        // 反链扩散：db-replica-lag <- db-pool-billing（验证 inEdges 反向一跳扩散）
-        const dbInQuery = 'pg_stat_replication replay_lag VACUUM'
-        const dbInNoLinks = await recallEntries(db, masterKey, consoleScope, dbInQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: false,
-        })
-        expect(
-          dbInNoLinks.some((c) => corpusIdByShortId.get(c.shortId) === 'db-pool-billing'),
-        ).toBe(false)
+          if (mode === 'fulltext') {
+            expect(focusedBatch.embedReqDelta).toBe(0)
+          } else {
+            expect(focusedBatch.degradedCount + neutralDegraded).toBe(0)
+            expect(focusedBatch.embedReqDelta).toBe(sceneConflictQueries.length)
+          }
 
-        const dbInCandidates = await recallEntries(db, masterKey, consoleScope, dbInQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: true,
-        })
-        expect(corpusIdByShortId.get(dbInCandidates[0]?.shortId ?? '')).toBe('db-replica-lag')
-        const billingBacklinkHit = dbInCandidates.find(
-          (c) => corpusIdByShortId.get(c.shortId) === 'db-pool-billing',
-        )
-        expect(billingBacklinkHit?.via).toContain('link')
+          const sceneSummary = evaluateSceneConflictSlice(
+            sceneConflictQueries,
+            focusedBatch.resultsByQueryId,
+            neutralByQueryText,
+          )
+          const report = formatEvalReport(
+            `scene-conflict-${mode}`,
+            evaluateRetrievalRun(sceneConflictQueries, focusedBatch.resultsByQueryId),
+          )
+          if (process.env.KIOKU_EVAL_REPORT === '1') {
+            console.log(
+              `${report}\n  scene-metrics: outrank=${sceneSummary.targetOutranksConflictRate.toFixed(3)} neutralBoth=${sceneSummary.neutralBothRetainedRate.toFixed(3)} (${sceneSummary.neutralPairTotal} pairs)`,
+            )
+          }
 
-        // 出链扩散：nginx-ingress-502 -> nginx-tls-cert-renewal
-        const nginxQuery = '502 preStop kube-proxy proxy_read_timeout 摘流'
-        const nginxNoLinks = await recallEntries(db, masterKey, consoleScope, nginxQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: false,
-        })
-        expect(
-          nginxNoLinks.some((c) => corpusIdByShortId.get(c.shortId) === 'nginx-tls-cert-renewal'),
-        ).toBe(false)
+          expect(sceneSummary.hit1, report).toBeGreaterThanOrEqual(SCENE_CONFLICT_THRESHOLDS.hit1)
+          expect(sceneSummary.hit3, report).toBeGreaterThanOrEqual(SCENE_CONFLICT_THRESHOLDS.hit3)
+          expect(sceneSummary.mrr, report).toBeGreaterThanOrEqual(SCENE_CONFLICT_THRESHOLDS.mrr)
+          expect(sceneSummary.recall5, report).toBeGreaterThanOrEqual(
+            SCENE_CONFLICT_THRESHOLDS.recall5,
+          )
+          expect(sceneSummary.targetOutranksConflictRate, report).toBeGreaterThanOrEqual(
+            SCENE_CONFLICT_THRESHOLDS.targetOutranksConflictRate,
+          )
+          expect(sceneSummary.neutralPairTotal).toBe(uniqueSceneQueryTexts.length)
+          expect(
+            sceneSummary.neutralBothRetainedRate,
+            `${mode} 无场景信号时同查询成对冲突条目均应保留在 Top-5`,
+          ).toBeGreaterThanOrEqual(SCENE_CONFLICT_THRESHOLDS.neutralBothRetainedRate)
+        }
 
-        const nginxCandidates = await recallEntries(db, masterKey, consoleScope, nginxQuery, {
-          focus: NEUTRAL_FOCUS,
-          limit: EVAL_LIMIT,
-          useSemantic: true,
-          includeLinks: true,
-        })
-        expect(corpusIdByShortId.get(nginxCandidates[0]?.shortId ?? '')).toBe('nginx-ingress-502')
-        const tlsHit = nginxCandidates.find(
-          (c) => corpusIdByShortId.get(c.shortId) === 'nginx-tls-cert-renewal',
-        )
-        expect(tlsHit?.via).toContain('link')
-
-        // 场景亲和调制：同查询在 work 与 personal 场域焦点下切换首位排序
+        // 场域焦点对照：同查询在 work 与 personal 场域焦点下切换首位排序
         const workRanked = await recallEntries(
           db,
           masterKey,
