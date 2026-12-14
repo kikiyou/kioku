@@ -102,9 +102,14 @@ Kioku supports three locales across the Web Console, HTTP/MCP/Presence endpoints
 
 ## Model Configuration
 
-Embedding (1024-dim) and chat models power Kioku's core semantic recall, automatic session summaries, quick capture refinement, and review-first background organization. You can configure them immediately after creating the administrator account on `/onboarding`, or later under **Settings › Models** (which also presents the single-step quick setup form when no providers exist yet), **Routing**, **Schedules**, and **Usage & Logs**.
+Models are optional—Kioku runs its core memory and managed credential workflows with zero models configured, and you can enable or change providers anytime on `/onboarding` or under **Settings › Models** (which shows a single-step quick setup form when no providers exist yet), **Routing**, **Schedules**, and **Usage & Logs**. See the [Optional Models](../README.md#optional-models) capability matrix for per-feature availability across configurations:
 
-Skipping model setup keeps startup loading, PostgreSQL full-text search (`kioku_zh` BM25), manual memory editing, version history, and managed credentials available, while semantic recall, organization sweeps, and automatic session summaries remain disabled (turns sent without a chat model are not buffered and cannot be recorded retroactively).
+| Profile | External Model Dependency | Behavior When Added Later | Typical Use Case |
+|---|---|---|---|
+| No Models | None (fully offline) | Enable anytime without data loss | Minimal setup, MCP-driven memory & credentials |
+| Embedding Only | 1024-dim embedding endpoint | Automatically backfills existing memories | Low-cost semantic & cross-lingual recall |
+| Chat Only | OpenAI-compatible chat endpoint | Auto-enables 24h Standard sweep on first enable (unless edited); prior turns are not backfilled | Automatic summaries & organization without vector infra |
+| Embedding + Chat | 1 embedding + 1 chat (`fast` inherits) | Auto-indexes & turns on 24h Standard sweep (unless edited); prior turns are not backfilled | Full automated memory maintenance loop |
 
 - **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Enabling, changing, or disabling the embedding model clears vectors from any previous model and runs background backfill automatically for existing memories (manual backfill is also available).
 - **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks, inheriting `organize` by default) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).
