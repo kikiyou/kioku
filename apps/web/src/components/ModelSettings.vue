@@ -71,6 +71,7 @@ import {
 import ModelLibrarySettings from './ModelLibrarySettings.vue'
 import ModelRoutingSettings, { resolveModelTarget } from './ModelRoutingSettings.vue'
 import SettingsPaneShell, { useModelsSettingsSync } from './SettingsPaneShell.vue'
+import ActionTooltip from './ui/ActionTooltip.vue'
 import NoteLine from './ui/NoteLine.vue'
 import type { SaveBarChange } from './ui/SaveBar.vue'
 import SectionHeading from './ui/SectionHeading.vue'
@@ -173,6 +174,15 @@ const chatEnabled = computed(() => {
   if (!data) return false
   return Boolean(
     resolveModelTarget(data.providers, data.bindings.organize.modelRef, 'chat_llm')?.provider
+      .enabled,
+  )
+})
+
+const embeddingEnabled = computed(() => {
+  const data = settingsQuery.data.value
+  if (!data) return false
+  return Boolean(
+    resolveModelTarget(data.providers, data.bindings.embedding.modelRef, 'embedding')?.provider
       .enabled,
   )
 })
@@ -378,7 +388,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
       />
     </template>
 
-    <NoteLine v-if="!chatEnabled" tone="warning" flush>
+    <NoteLine v-if="!chatEnabled" tone="neutral" flush>
       {{ t('settings.models.schedule.chatDisabledNotice') }}
       <template #actions>
         <UButton
@@ -423,6 +433,15 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 :class="row.draft.enabled ? 'text-highlighted' : 'text-muted'"
                 >{{ row.label }}</span
               >
+              <span v-if="row.draft.enabled && !chatEnabled" class="k-tag">
+                {{ t('settings.models.schedule.awaitingModelBadge') }}
+              </span>
+              <span
+                v-if="row.key === 'crossMemory' && chatEnabled && !embeddingEnabled"
+                class="k-tag"
+              >
+                {{ t('organize.rail.basicMatchBadge') }}
+              </span>
               <span
                 v-if="row.pendingBadge"
                 class="k-tag tabular-nums"
@@ -473,6 +492,14 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                   }}</time>
                 </span>
               </template>
+              <template v-else-if="row.draft.enabled && !chatEnabled">
+                <span class="status-sep" aria-hidden="true">·</span>
+                <span>{{ t('settings.models.schedule.awaitingModelHint') }}</span>
+              </template>
+              <template v-if="row.key === 'crossMemory' && chatEnabled && !embeddingEnabled">
+                <span class="status-sep" aria-hidden="true">·</span>
+                <span>{{ t('settings.models.schedule.crossBasicMatchHint') }}</span>
+              </template>
               <template v-if="row.latestRunLogRoute">
                 <span class="status-sep" aria-hidden="true">·</span>
                 <RouterLink
@@ -508,18 +535,23 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 formatHoursHuman(row.draft.intervalHours)
               }}</span>
             </div>
-            <UButton
-              type="button"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.refresh"
-              :loading="triggeringMode === row.mode"
-              :disabled="!chatEnabled || Boolean(triggeringMode)"
-              :label="t('settings.models.schedule.runNow')"
-              class="shrink-0 whitespace-nowrap"
-              @click="triggerDreamNow(row.mode, row.label)"
-            />
+            <ActionTooltip
+              :text="!chatEnabled ? t('settings.models.schedule.runNowNeedModel') : null"
+              :target-disabled="!chatEnabled"
+            >
+              <UButton
+                type="button"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :loading="triggeringMode === row.mode"
+                :disabled="!chatEnabled || Boolean(triggeringMode)"
+                :label="t('settings.models.schedule.runNow')"
+                class="shrink-0 whitespace-nowrap"
+                @click="triggerDreamNow(row.mode, row.label)"
+              />
+            </ActionTooltip>
           </div>
         </div>
       </div>

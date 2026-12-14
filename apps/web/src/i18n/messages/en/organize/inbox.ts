@@ -32,6 +32,12 @@ export const enOrganizeInboxMessages = {
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
   'organize.rail.startOrganize': 'Run organize',
+  'organize.rail.noModelBadge': 'No model',
+  'organize.rail.chatModelRequiredGroup': 'Chat model required',
+  'organize.rail.needChatModelTooltip': 'Enable an organize chat model to use this action',
+  'organize.rail.basicMatchBadge': 'Basic',
+  'organize.rail.crossMemoryBasicTooltip':
+    'No embedding model enabled: matching by wiki links, project, and full-text only. Enable an embedding model for semantic deduplication and cross-session preference mining.',
   'organize.rail.standardTooltip':
     'Organize recently added or edited memories and session summaries',
   'organize.rail.tidyTooltip': 'Refine titles, add summaries, and archive old logs one by one',
@@ -224,9 +230,10 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.filterBarAriaLabel': 'Filter and refresh suggestions',
   'organize.inbox.queueBreakdown': '{review} review · {safe} batch',
   'organize.inbox.noChatModelNote':
-    'No chat model configured; automatic organize is disabled, while hygiene checks remain available.',
+    'No organize chat model enabled: hygiene checks and existing pending suggestions still work. Configure a chat model to enable automatic organization.',
   'organize.inbox.noEmbeddingModelNote':
-    'No embedding model is enabled; duplicate merging and cross-session preference synthesis rely on 1024-dim vector indexing.',
+    'No embedding model enabled: cross-memory organization still runs using wiki links, project, and full-text; semantic deduplication and cross-session preference mining require an embedding model.',
+  'organize.inbox.dismissModelNotice': 'Dismiss',
   'organize.inbox.groupReviewHeading': 'Review individually ({count})',
   'organize.inbox.highRiskMarkTitle':
     'High-risk suggestion must be inspected individually and cannot be batch-selected',

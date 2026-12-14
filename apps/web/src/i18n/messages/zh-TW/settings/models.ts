@@ -12,7 +12,7 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.schedule.title': '定時計畫',
   'settings.models.schedule.goOrganize': '前往整理',
   'settings.models.schedule.chatDisabledNotice':
-    '尚未啟用深度整理對話模型，定時整理開啟後不會實際執行。',
+    '尚未啟用整理對話模型，可先預設週期；啟用模型後將依已開啟的計畫自動執行。',
   'settings.models.schedule.sectionTitle': '自動整理週期',
   'settings.models.schedule.sectionLead': '三種整理各自獨立計時，產生的建議進入整理頁待確認。',
   'settings.models.schedule.standardLabel': '增量整理',
@@ -46,6 +46,10 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.schedule.intervalDaysParen': '（{count} 天）',
   'settings.models.schedule.intervalDaysHoursParen': '（{days} 天 {hours} 小時）',
   'settings.models.schedule.runNow': '立即執行',
+  'settings.models.schedule.runNowNeedModel': '需先啟用整理對話模型',
+  'settings.models.schedule.awaitingModelBadge': '待啟用模型',
+  'settings.models.schedule.awaitingModelHint': '啟用整理對話模型後生效',
+  'settings.models.schedule.crossBasicMatchHint': '未啟用嵌入模型，目前依雙鏈、同專案與全文比對',
   'settings.models.schedule.standardPendingBadge': '待整理 {count} 條',
 
   'settings.models.library.title': '模型庫',

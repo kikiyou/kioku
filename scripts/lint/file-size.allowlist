@@ -5,12 +5,12 @@
 # 生产单文件 > 1000 行
 file 3360 apps/server/src/memory/service.ts
 file 3204 apps/web/src/components/ModelUsageSettings.vue
-file 2993 apps/web/src/components/MemoryEditor.vue
+file 2965 apps/web/src/components/MemoryEditor.vue
 file 2286 apps/server/src/extraction/crossMemory.ts
 file 2252 apps/web/src/components/DreamSuggestionCard.vue
-file 2084 apps/web/src/pages/InboxPage.vue
+file 2083 apps/web/src/pages/InboxPage.vue
 file 1913 apps/server/src/models/client.ts
-file 1791 apps/web/src/components/QuickCaptureModal.vue
+file 1785 apps/web/src/components/QuickCaptureModal.vue
 file 1463 apps/server/src/extraction/capture.ts
 file 1436 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1385 apps/server/src/models/store.ts

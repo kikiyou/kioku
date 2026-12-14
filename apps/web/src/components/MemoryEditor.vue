@@ -76,11 +76,9 @@ import ConsequenceModal from './ConsequenceModal.vue'
 import EntryLinksPanel from './EntryLinksPanel.vue'
 import EpisodeSignalsEditor from './EpisodeSignalsEditor.vue'
 import MemoryCompactToc from './MemoryCompactToc.vue'
+import EditorOrganizeMenu from './EditorOrganizeMenu.vue'
 import MemoryContent from './MemoryContent.vue'
-import MemoryEpisodeActions, {
-  buildEditorOrganizeMenuItems,
-  buildMobileMoreMenuItems,
-} from './MemoryEpisodeActions.vue'
+import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import MemoryNotFoundState from './MemoryNotFoundState.vue'
@@ -1053,16 +1051,6 @@ function openRefine() {
   refineOpen.value = true
 }
 
-const organizeMenuItems = computed<DropdownMenuItem[][]>(() =>
-  buildEditorOrganizeMenuItems({
-    hasChatModel: hasChatModel.value,
-    hasEmbeddingModel: hasEmbeddingModel.value,
-    onRefine: () => openRefine(),
-    onTidy: () => openOrganize('tidy'),
-    onCrossCheck: () => openOrganize('cross_check'),
-  }),
-)
-
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   if (!entry.value) return []
   return buildMobileMoreMenuItems({
@@ -1302,25 +1290,17 @@ defineExpose({
           >
             {{ te('recover') }}
           </UButton>
-          <UDropdownMenu
+          <EditorOrganizeMenu
             v-if="!isDeleted && entry.kind === 'entry'"
-            :items="organizeMenuItems"
-            :content="{ align: 'end' }"
-            :ui="{ content: 'min-w-44' }"
-          >
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.tidy"
-              :trailing-icon="icons.chevronDown"
-              :disabled="quickBusy"
-              :title="organizeTitle"
-              class="mobile-bar-btn shrink-0 whitespace-nowrap"
-            >
-              {{ te('organize') }}
-            </UButton>
-          </UDropdownMenu>
+            :has-chat-model="hasChatModel"
+            :has-embedding-model="hasEmbeddingModel"
+            :disabled="quickBusy"
+            :title="organizeTitle"
+            button-class="mobile-bar-btn shrink-0 whitespace-nowrap"
+            @refine="openRefine"
+            @tidy="openOrganize('tidy')"
+            @cross-check="openOrganize('cross_check')"
+          />
           <MemoryEpisodeActions
             v-else-if="!isDeleted && entry.kind === 'episode' && detail"
             :detail="detail"
@@ -1854,24 +1834,16 @@ defineExpose({
               >
                 {{ te('promoteEpisode') }}
               </UButton>
-              <UDropdownMenu
+              <EditorOrganizeMenu
                 v-if="!isDeleted && entry.kind === 'entry'"
-                :items="organizeMenuItems"
-                :content="{ align: 'end' }"
-                :ui="{ content: 'min-w-44' }"
-              >
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.tidy"
-                  :trailing-icon="icons.chevronDown"
-                  :disabled="quickBusy"
-                  :title="organizeTitle"
-                >
-                  {{ te('organize') }}
-                </UButton>
-              </UDropdownMenu>
+                :has-chat-model="hasChatModel"
+                :has-embedding-model="hasEmbeddingModel"
+                :disabled="quickBusy"
+                :title="organizeTitle"
+                @refine="openRefine"
+                @tidy="openOrganize('tidy')"
+                @cross-check="openOrganize('cross_check')"
+              />
               <MemoryEpisodeActions
                 v-else-if="!isDeleted && entry.kind === 'episode' && detail"
                 :detail="detail"
@@ -2934,7 +2906,7 @@ defineExpose({
   .mobile-bar-actions {
     display: inline-flex;
   }
-  .mobile-bar-btn {
+  .mobile-back-bar :deep(.mobile-bar-btn) {
     min-height: 36px;
   }
   .head-identity {
@@ -2981,7 +2953,7 @@ defineExpose({
   }
 }
 @media (pointer: coarse) {
-  .mobile-bar-btn {
+  .mobile-back-bar :deep(.mobile-bar-btn) {
     min-height: 36px;
   }
   .status-history-link,

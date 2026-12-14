@@ -72,6 +72,10 @@ export const zhTWMemoriesCaptureMessages = {
   'memories.capture.inputPlaceholderCapture':
     '例如：方案對比結論優先用 Markdown 表格呈現，列清取捨與代價…',
   'memories.capture.manualFallbackNote': '目前未設定對話模型，已切換為直接追加至小節或文末。',
+  'memories.capture.manualNoChatNote':
+    '目前透過全文檢索比對既有記憶並手動歸檔；啟用對話模型後可自動產生增補草稿。',
+  'memories.capture.manualNoChatWithEmbeddingNote':
+    '目前透過語意與全文檢索比對既有記憶並手動歸檔；啟用對話模型後可自動產生增補草稿。',
   'memories.capture.goConfigModels': '設定模型',
   'memories.capture.versionTag': '版本 {version}',
   'memories.capture.candidatesLabel': '候選目標',

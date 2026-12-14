@@ -15,6 +15,7 @@ import {
   type DreamRunSummary,
   type DreamEntrySnapshot,
   type DreamSuggestionKind,
+  type DreamSuggestionSyncState,
   type DreamSuggestionView,
   type EntryDetailResponse,
   type LinkExemptionOptions,
@@ -23,6 +24,14 @@ import {
 import { isTitleOnlyTidy } from './diff'
 import { t, type WebMessageKey } from './i18n'
 import { icons } from './icons'
+
+export const DREAM_SYNC_STATE_TAG_CLASSES: Record<DreamSuggestionSyncState, string> = {
+  fresh: '',
+  replayable: 'is-info',
+  already_satisfied: 'is-ok',
+  conflicted: 'is-warn',
+  target_deleted: 'is-err',
+}
 
 const CAPTURE_PATCH_KIND_KEYS: Record<CapturePatchKind, WebMessageKey> = {
   insert_under_heading: 'memories.capture.patchInsertHeading',

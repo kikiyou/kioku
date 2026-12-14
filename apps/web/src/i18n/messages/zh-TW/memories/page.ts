@@ -7,7 +7,9 @@ export const zhTWMemoriesPageMessages = {
   'memories.page.emptyDescription': '從左側目錄與清單切換記憶，或直接使用隨手記與新建沉澱內容。',
   'memories.page.outsideFilterNote': '目前檢視的記憶不在目前篩選結果內。',
   'memories.page.noModelsNotice':
-    '尚未設定對話與嵌入模型，自動工作階段摘要、背景整理與語意檢索未啟用。',
+    '目前以基礎模式執行：常駐載入、全文檢索、手動讀寫與託管憑證皆可正常使用；按需設定模型可開啟語意檢索、自動摘要與背景整理。',
+  'memories.page.noModelsNoticeNoCreds':
+    '目前以基礎模式執行：常駐載入、全文檢索與手動讀寫皆可正常使用；按需設定模型可開啟語意檢索、自動摘要與背景整理。',
   'memories.page.goConfigModels': '前往設定',
   'memories.page.dismissModelsNotice': '暫不提醒',
   'memories.page.selectFirstInList': '檢視清單首條',

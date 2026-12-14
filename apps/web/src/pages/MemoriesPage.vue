@@ -796,6 +796,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
       :me-loaded="Boolean(me.data.value)"
       :has-chat-model="hasChatModel"
       :has-embedding-model="hasEmbeddingModel"
+      :credentials-enabled="me.data.value?.features?.credentials ?? true"
     />
     <WorkbenchShell
       v-model:rail-open="railOpen"
@@ -846,7 +847,9 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
           :query="entriesQuery"
           :has-next-page="Boolean(entriesQuery.hasNextPage.value)"
           :fetching-next-page="entriesQuery.isFetchingNextPage.value"
+          :me-loaded="Boolean(me.data.value)"
           :has-chat-model="hasChatModel"
+          :has-embedding-model="hasEmbeddingModel"
           :batch-busy="batchBusy"
           :batch-action="activeBatchAction"
           @update:pinned-group="setPinnedGroup"

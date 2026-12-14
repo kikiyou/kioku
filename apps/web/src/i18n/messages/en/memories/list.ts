@@ -50,6 +50,12 @@ export const enMemoriesListMessages = {
   'memories.list.emptyPinnedGroupTitle': 'No pinned memories in this group',
   'memories.list.emptyTrashTitle': 'Trash is empty',
   'memories.list.emptyEpisodesTitle': 'No recent summaries',
+  'memories.list.emptyEpisodesDesc':
+    'Conversation turns from connected clients are summarized here after being idle or reaching 10 turns, and kept for 14 days.',
+  'memories.list.emptyEpisodesNoChatTitle': 'Automatic session summaries are off',
+  'memories.list.emptyEpisodesNoChatDesc':
+    'Without a chat model, conversation turns are not summarized automatically. Formal memories can still be created manually or by connected clients.',
+  'memories.list.emptyEpisodesConfigureModels': 'Configure models',
   'memories.list.emptyEpisodesUncheckedTitle': 'No summaries to organize',
   'memories.list.emptyEpisodesUncheckedDesc':
     'All active session summaries have been reviewed. Switch to all recent summaries to inspect them.',

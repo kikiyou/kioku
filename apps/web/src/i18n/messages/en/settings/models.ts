@@ -12,7 +12,7 @@ export const enSettingsModelsMessages = {
   'settings.models.schedule.title': 'Schedules',
   'settings.models.schedule.goOrganize': 'Go to Organize',
   'settings.models.schedule.chatDisabledNotice':
-    'No Deep Organize chat model is enabled; scheduled runs will not execute until one is configured.',
+    'No organize chat model is enabled yet. Schedules can be configured now and will run automatically once a model is enabled.',
   'settings.models.schedule.sectionTitle': 'Automatic organization intervals',
   'settings.models.schedule.sectionLead':
     'Each mode runs on its own timer, and generated suggestions appear on the Organize page for confirmation.',
@@ -51,6 +51,11 @@ export const enSettingsModelsMessages = {
   'settings.models.schedule.intervalDaysParen': '({count} days)',
   'settings.models.schedule.intervalDaysHoursParen': '({days}d {hours}h)',
   'settings.models.schedule.runNow': 'Run now',
+  'settings.models.schedule.runNowNeedModel': 'Enable an organize chat model first',
+  'settings.models.schedule.awaitingModelBadge': 'Awaiting model',
+  'settings.models.schedule.awaitingModelHint': 'Active once an organize chat model is enabled',
+  'settings.models.schedule.crossBasicMatchHint':
+    'No embedding model enabled; matching by wiki links, project, and full-text only',
   'settings.models.schedule.standardPendingBadge': '{count} pending',
 
   'settings.models.library.title': 'Model Library',

@@ -171,9 +171,7 @@ const recalcOpen = ref(false)
 const recalcTarget = ref<{ shortId: string; title: string; mode: SingleOrganizeMode } | null>(null)
 
 watch(recalcOpen, (open) => {
-  if (!open) {
-    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
-  }
+  if (!open) void queryClient.invalidateQueries({ queryKey: ['inbox'] })
 })
 
 // ---- 失败提示水位与跨页签同步 ----
@@ -1366,6 +1364,7 @@ onBeforeUnmount(() => {
         :tidy-pending-count="tidyPendingCount"
         :standard-pending="standardPending"
         :has-chat-model="hasChatModel"
+        :has-embedding-model="hasEmbeddingModel"
         :model-config-tab="modelConfigTab"
         :me-loaded="Boolean(me.data.value)"
         :state="state"
@@ -1458,10 +1457,7 @@ onBeforeUnmount(() => {
         </template>
       </ListFilterBar>
 
-      <div
-        v-if="inboxQuery.isError.value || (me.data.value && (!hasChatModel || !hasEmbeddingModel))"
-        class="queue-notes"
-      >
+      <div class="queue-notes">
         <ReadFailureNote v-if="inboxQuery.isError.value" :query="inboxQuery" />
         <OrganizeModelNotice
           :me-loaded="Boolean(me.data.value)"
@@ -1845,6 +1841,9 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--ui-border);
+}
+.queue-notes:empty {
+  display: none;
 }
 .queue-scroll {
   flex: 1;

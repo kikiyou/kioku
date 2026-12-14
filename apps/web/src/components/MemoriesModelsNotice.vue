@@ -13,11 +13,15 @@ import {
 } from '../uiState'
 import NoteLine from './ui/NoteLine.vue'
 
-const props = defineProps<{
-  meLoaded: boolean
-  hasChatModel: boolean
-  hasEmbeddingModel: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    meLoaded: boolean
+    hasChatModel: boolean
+    hasEmbeddingModel: boolean
+    credentialsEnabled?: boolean
+  }>(),
+  { credentialsEnabled: true },
+)
 
 const dismissed = ref(readStoredBoolean(UI_STORAGE_KEYS.modelsNoticeDismissed, false))
 const stopSync = subscribeStoredString(UI_STORAGE_KEYS.modelsNoticeDismissed, () => {
@@ -48,8 +52,14 @@ function dismiss() {
 
 <template>
   <div v-if="visible" class="k-frame-1840 shrink-0 border-b border-default bg-muted px-4 py-1.5">
-    <NoteLine tone="warning" flush>
-      {{ t('memories.page.noModelsNotice') }}
+    <NoteLine tone="neutral" flush>
+      {{
+        t(
+          credentialsEnabled
+            ? 'memories.page.noModelsNotice'
+            : 'memories.page.noModelsNoticeNoCreds',
+        )
+      }}
       <template #actions>
         <UButton
           size="xs"
