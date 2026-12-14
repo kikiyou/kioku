@@ -8,6 +8,7 @@
 |---|---|
 | [../../README.zh-TW.md](../../README.zh-TW.md) | 專案概覽、核心能力、快速開始、用戶端接入、常見問題與開發入口（[English](../../README.md) · [简体中文](../../README.zh-CN.md)） |
 | [deploy.md](deploy.md) | 部署與維運：Docker 映像、原始碼建置、反向代理、資料庫與 PgBouncer、語言設定（`KIOKU_LOCALE`）、結構化日誌（`KIOKU_LOG_LEVEL`）、模型設定、備份與遷移、升級回滾、主金鑰輪換與完整環境變數表（[English](../deploy.md) · [简体中文](../zh-CN/deploy.md)） |
+| [model-selection.md](model-selection.md) | 模型選型與思考等級參考：`embedding`/`fast`/`organize` 三槽能力訴求、多模型與不同思考等級（`reasoningEffort`）的多輪量化評測、推薦設定方案與核驗清單（[English](../model-selection.md) · [简体中文](../zh-CN/model-selection.md)） |
 | [migrate-from-lore.md](migrate-from-lore.md) | 從 Lore 遷移至 Kioku 完整指南：檔案上傳或網址拉取兩步驟匯入、欄位與常駐對應、明文密鑰拆入託管憑證、零模型結構檢查、場域標註與用戶端切換（[English](../migrate-from-lore.md) · [简体中文](../zh-CN/migrate-from-lore.md)） |
 | [../setup.md](../setup.md) | 儲存庫與 GitHub 平台設定、Secrets、Runner、容器映像倉庫、本機整合測試資料庫與重建流程 *(英文)* |
 
@@ -38,7 +39,7 @@
 
 | 類別 | 位置 | 語言與命名規則 |
 |---|---|---|
-| 面向使用者的文件 | `README*.md`、`docs/{README,deploy,migrate-from-lore}.md`、`docs/zh-CN/`、`docs/zh-TW/` | 三語 1:1 對齊（`en` 預設 + `zh-CN` + `zh-TW`）；根 README 使用 BCP-47 後綴，`docs/` 下譯文放語言子目錄 |
+| 面向使用者的文件 | `README*.md`、`docs/{README,deploy,model-selection,migrate-from-lore}.md`、`docs/zh-CN/`、`docs/zh-TW/` | 三語 1:1 對齊（`en` 預設 + `zh-CN` + `zh-TW`）；根 README 使用 BCP-47 後綴，`docs/` 下譯文放語言子目錄 |
 | 平台維運設定 | `docs/setup.md` | 英文單語，全小寫 ASCII `kebab-case` |
 | 發版紀錄 | `CHANGELOG.md` | 中英雙語（英語在前），遵循根目錄大寫慣例 |
 | 內部工程文件 | `docs/design.md`、`docs/doc-maintenance.md`、`CONTRIBUTING.md`、`AGENTS.md` | 簡體中文正文；`docs/` 下統一小寫 ASCII `kebab-case`（大寫僅保留給根目錄慣例與 `README.md`） |
@@ -52,6 +53,7 @@
 |---|---|
 | Kioku 是什麼？如何最快跑起來？ | [`README.zh-TW.md`](../../README.zh-TW.md)（[English](../../README.md) · [简体中文](../../README.zh-CN.md)） |
 | 如何部署、設定、備份、升級或輪換主金鑰？ | [`docs/zh-TW/deploy.md`](deploy.md)（[English](../deploy.md) · [简体中文](../zh-CN/deploy.md)） |
+| 應該選擇什麼對話/嵌入模型以及多高的思考等級（`reasoningEffort`）？ | [`docs/zh-TW/model-selection.md`](model-selection.md)（[English](../model-selection.md) · [简体中文](../zh-CN/model-selection.md)） |
 | 如何從 Lore 遷移至 Kioku？ | [`docs/zh-TW/migrate-from-lore.md`](migrate-from-lore.md)（[English](../migrate-from-lore.md) · [简体中文](../zh-CN/migrate-from-lore.md)） |
 | GitHub 儲存庫規則集、Secrets、Runner 與映像倉如何設定？ | [`docs/setup.md`](../setup.md) *(英文)* |
 | 文件如何歸屬、防漂移核查與歸檔？ | [`docs/doc-maintenance.md`](../doc-maintenance.md) *(簡體中文)* |

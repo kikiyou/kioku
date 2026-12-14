@@ -8,6 +8,7 @@
 |---|---|
 | [../README.md](../README.md) | Project overview, core capabilities, quick start, client integration, FAQ, and development ([简体中文](../README.zh-CN.md) · [繁體中文](../README.zh-TW.md)) |
 | [deploy.md](deploy.md) | Deployment & operations: Docker images, source builds, reverse proxy, database & PgBouncer, language (`KIOKU_LOCALE`), structured logging (`KIOKU_LOG_LEVEL`), models, backup/migration, upgrades & rollbacks, master key rotation, configuration reference ([简体中文](zh-CN/deploy.md) · [繁體中文](zh-TW/deploy.md)) |
+| [model-selection.md](model-selection.md) | Model selection & reasoning effort guide: `embedding`/`fast`/`organize` slot requirements, multi-trial quantitative benchmark across model tiers and `reasoningEffort` levels, recommended profiles, and verification checklist ([简体中文](zh-CN/model-selection.md) · [繁體中文](zh-TW/model-selection.md)) |
 | [migrate-from-lore.md](migrate-from-lore.md) | End-to-end Lore migration guide: file upload or URL fetch import, field & boot-mode mapping, secret extraction, hygiene cleanup, realm/env tagging, and client cutover ([简体中文](zh-CN/migrate-from-lore.md) · [繁體中文](zh-TW/migrate-from-lore.md)) |
 | [setup.md](setup.md) | Repository & GitHub platform configuration, secrets, runners, container registries, local test database, and rebuild steps *(English only)* |
 
@@ -38,7 +39,7 @@ See [doc-maintenance.md](doc-maintenance.md) *(in Chinese)* for the full ownersh
 
 | Category | Location | Language & Naming Rule |
 |---|---|---|
-| User-facing docs | `README*.md`, `docs/{README,deploy,migrate-from-lore}.md`, `docs/zh-CN/`, `docs/zh-TW/` | Trilingual 1:1 (`en` default + `zh-CN` + `zh-TW`); root READMEs use BCP-47 suffixes, `docs/` translations live in language subdirectories |
+| User-facing docs | `README*.md`, `docs/{README,deploy,model-selection,migrate-from-lore}.md`, `docs/zh-CN/`, `docs/zh-TW/` | Trilingual 1:1 (`en` default + `zh-CN` + `zh-TW`); root READMEs use BCP-47 suffixes, `docs/` translations live in language subdirectories |
 | Maintainer platform setup | `docs/setup.md` | English only; lowercase ASCII `kebab-case` |
 | Release history | `CHANGELOG.md` | Bilingual (English first, followed by Simplified Chinese); uppercase root convention |
 | Internal engineering docs | `docs/design.md`, `docs/doc-maintenance.md`, `CONTRIBUTING.md`, `AGENTS.md` | Simplified Chinese prose; lowercase ASCII `kebab-case` under `docs/` (uppercase reserved for GitHub root conventions & `README.md`) |
@@ -52,6 +53,7 @@ See [doc-maintenance.md](doc-maintenance.md) *(in Chinese)* for the full ownersh
 |---|---|
 | What is Kioku and how do I run it? | [`README.md`](../README.md) ([简体中文](../README.zh-CN.md) · [繁體中文](../README.zh-TW.md)) |
 | How do I deploy, configure, back up, upgrade, or rotate keys? | [`docs/deploy.md`](deploy.md) ([简体中文](zh-CN/deploy.md) · [繁體中文](zh-TW/deploy.md)) |
+| Which chat/embedding models and `reasoningEffort` settings should I configure? | [`docs/model-selection.md`](model-selection.md) ([简体中文](zh-CN/model-selection.md) · [繁體中文](zh-TW/model-selection.md)) |
 | How do I migrate from Lore to Kioku? | [`docs/migrate-from-lore.md`](migrate-from-lore.md) ([简体中文](zh-CN/migrate-from-lore.md) · [繁體中文](zh-TW/migrate-from-lore.md)) |
 | How are GitHub settings, secrets, runners, and registries configured? | [`docs/setup.md`](setup.md) |
 | How are docs organized, fact-checked, and archived? | [`docs/doc-maintenance.md`](doc-maintenance.md) *(in Chinese)* |

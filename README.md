@@ -23,6 +23,7 @@ assemble context automatically for the active device and realm while keeping sec
 <a href="#connect">Connect</a> ·
 <a href="docs/README.md">Docs</a> ·
 <a href="docs/deploy.md">Deploy &amp; Operations</a> ·
+<a href="docs/model-selection.md">Model Selection</a> ·
 <a href="docs/migrate-from-lore.md">Migrate from Lore</a> ·
 <a href="docs/design.md">Design (zh-CN)</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">Plugins</a>
@@ -58,7 +59,7 @@ Kioku does not require an embedding or chat model. Core memory and managed crede
 
 `●` Full · `◐` Fallback / Basic · `—` Off.  
 \* Without an embedding model, Cross-Memory still reconciles and links via 1-hop links, shared project, and full-text; corpus-wide semantic deduplication and cross-session habit mining require an embedding model.  
-Note: With a single chat model, fast tasks inherit the organize model by default. Adding an embedding model later automatically indexes existing memories; session turns sent without a chat model are not recorded retroactively.
+Note: With a single chat model, fast tasks inherit the organize model by default. Adding an embedding model later automatically indexes existing memories; session turns sent without a chat model are not recorded retroactively. For model recommendations and `reasoningEffort` benchmarks, see [Model Selection & Reasoning Effort Guide](docs/model-selection.md).
 
 ## Quick Start
 

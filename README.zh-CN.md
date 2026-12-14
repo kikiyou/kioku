@@ -23,6 +23,7 @@
 <a href="#接入">接入</a> ·
 <a href="docs/zh-CN/README.md">文档索引</a> ·
 <a href="docs/zh-CN/deploy.md">部署与运维</a> ·
+<a href="docs/zh-CN/model-selection.md">模型选型</a> ·
 <a href="docs/zh-CN/migrate-from-lore.md">从 Lore 迁移</a> ·
 <a href="docs/design.md">设计</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">插件</a>
@@ -58,7 +59,7 @@ Kioku 不强制绑定嵌入或对话模型。零模型即可运行核心记忆�
 
 `●` 完整可用 · `◐` 降级可用 · `—` 未启用。  
 \* 未启用嵌入模型时，跨记忆整理仍可基于双链、同项目与全文执行对账与补链；全库语义去重与跨会话偏好归纳需启用嵌入模型。  
-提示：仅配置 1 个对话模型时，快速任务默认继承整理模型；后续补配嵌入模型会自动为既有记忆建立向量索引，而未配置对话模型期间的会话摘要不会事后追补。
+提示：仅配置 1 个对话模型时，快速任务默认继承整理模型；后续补配嵌入模型会自动为既有记忆建立向量索引，而未配置对话模型期间的会话摘要不会事后追补。对话模型与思考等级（`reasoningEffort`）的实测参考见 [模型选型与思考等级参考指南](docs/zh-CN/model-selection.md)。
 
 ## 快速开始
 

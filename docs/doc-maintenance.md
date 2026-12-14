@@ -11,6 +11,7 @@
 | `README.md` / `README.zh-CN.md` / `README.zh-TW.md` | 英文默认 + 简繁三语 1:1 对齐 | 项目定位、核心能力概览、最短 Docker 快速开始、接入入口与支持平台总表、多语言概览、常见问题、开发命令与目录入口 | 完整环境变量参考、反代/轮换排障细节、完整路由清单、内部数据库表结构明细 |
 | [docs/README.md](README.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 全仓文档导航索引、ADR 状态速查表、目录与命名速览、「按问题找事实源」映射 | 重复书写规范正文或具体操作手册 |
 | [docs/deploy.md](deploy.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 镜像与源码部署、初始化与数据库/PgBouncer 配置、反代与安全头、默认语言配置、备份恢复、升级回滚、主密钥轮换、完整环境变量表、运维自检 | 仓库 GitHub 平台设置、内部代码架构与表设计 |
+| [docs/model-selection.md](model-selection.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 模型槽位能力诉求、不同模型档位与 `reasoningEffort` 思考等级的多轮受控评测数据、推荐配置方案与自检清单 | 模型存储加密实现、内部路由与调度源码明细、私有网关地址或非公开中转信息 |
 | [docs/migrate-from-lore.md](migrate-from-lore.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 从外部 Lore 实例迁入 Kioku 的端到端指南：两步导入（上传/拉取）、字段映射、明文凭据拆分、结构检查、场域标注与客户端切换 | Lore 服务端运维、`kioku-plugins` 适配器内部实现 |
 | [docs/setup.md](setup.md) | 英文单语 | GitHub 仓库规则集、Secrets 名称与用途、Actions Runner、镜像仓库、本地集成测试数据库与重建流程 | 面向最终用户的 Docker 部署步骤、任何密钥明文或私有部署信息 |
 | [docs/design.md](design.md) | 简体中文 | 总体架构设计、扁平表与迁移演进、在场引擎算法、托管凭据与加密信封、HTTP/MCP 协议、模型库与后台任务、管理界面结构与文案用语规范 | 一次性任务进度清单、部署排障步骤 |
@@ -37,7 +38,7 @@
 
 ### 中英文分工边界
 
-- **三语 1:1 对齐（`en` 默认 + `zh-CN` + `zh-TW`，面向最终用户）**：根目录 `README`（`README.md` / `README.zh-CN.md` / `README.zh-TW.md`），以及 `docs/` 下全部面向用户的文档（`docs/README.md`、`docs/deploy.md`、`docs/migrate-from-lore.md` 及后续新增用户指南，译文位于 `docs/zh-CN/` 与 `docs/zh-TW/`）。
+- **三语 1:1 对齐（`en` 默认 + `zh-CN` + `zh-TW`，面向最终用户）**：根目录 `README`（`README.md` / `README.zh-CN.md` / `README.zh-TW.md`），以及 `docs/` 下全部面向用户的文档（`docs/README.md`、`docs/deploy.md`、`docs/model-selection.md`、`docs/migrate-from-lore.md` 及后续新增用户指南，译文位于 `docs/zh-CN/` 与 `docs/zh-TW/`）。
 - **英文单语（面向维护者的平台/CI 配置）**：`docs/setup.md`。
 - **中英双语（英语在前，面向发版读者）**：`CHANGELOG.md`。
 - **简体中文正文 + 英文文件名（面向内部设计与协作者）**：`docs/design.md`、`docs/doc-maintenance.md`、`docs/adr/`、`docs/plans/`、`docs/archive/`、`CONTRIBUTING.md`、`AGENTS.md`。
@@ -103,7 +104,7 @@
 
 - [ ] **单一事实源**：新增或改动的事实写在对应权威文档，未在多份文档间复制粘贴同一套明细。
 - [ ] **已提交代码核实**：所有表数、迁移、队列、路由、MCP 工具、UI 原语与环境变量均已用下方 `git` 命令核对。
-- [ ] **三语用户文档 1:1 对齐**：改动任意三语文档（`README*` 或 `docs/{README,deploy,migrate-from-lore}.md` 等）时，同步更新 `en` / `zh-CN` / `zh-TW` 三份副本，顶部带语言切换栏、同语言互链完整，并跑下方「三语文档成套性与结构对齐校验」脚本确认 0 报错；根 README 保持纸墨克制风格（单色 `#2A2B26` `flat-square` 徽章、`##` 标题不加 emoji）。
+- [ ] **三语用户文档 1:1 对齐**：改动任意三语文档（`README*` 或 `docs/{README,deploy,model-selection,migrate-from-lore}.md` 等）时，同步更新 `en` / `zh-CN` / `zh-TW` 三份副本，顶部带语言切换栏、同语言互链完整，并跑下方「三语文档成套性与结构对齐校验」脚本确认 0 报错；根 README 保持纸墨克制风格（单色 `#2A2B26` `flat-square` 徽章、`##` 标题不加 emoji）。
 - [ ] **命名与归档合规**：`docs/` 下无中文文件名；已归档计划首行带归档标注且已登记到 [docs/archive/README.md](archive/README.md)。
 - [ ] **相对链接全通**：所有 Markdown 相对路径均指向真实存在的文件，且无私有部署信息。
 - [ ] **门禁通过**：已运行 `scripts/check.sh --quick`（若同时改了 `AGENTS.md` 或代码/配置，确认 `scripts/lint/comments.sh` 零报错；改了代码或配置时跑完整 `scripts/check.sh`）。
