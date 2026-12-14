@@ -31,6 +31,7 @@ import { t } from '../i18n'
 import { icons } from '../icons'
 import { entryTabIcons, entryTabLabels, envDisplayName } from '../labels'
 import type { ReadState } from '../query'
+import { settingsRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import MemoryFilterPopover from './MemoryFilterPopover.vue'
 import MemoryListRow from './MemoryListRow.vue'
@@ -64,12 +65,16 @@ const props = withDefaults(
     }
     hasNextPage: boolean
     fetchingNextPage: boolean
+    meLoaded?: boolean
     hasChatModel?: boolean
+    hasEmbeddingModel?: boolean
     batchBusy?: boolean
     batchAction?: MemoryBatchAction | null
   }>(),
   {
+    meLoaded: true,
     hasChatModel: false,
+    hasEmbeddingModel: false,
     batchBusy: false,
     batchAction: null,
     pinnedGroup: null,
@@ -308,16 +313,25 @@ const emptyState = computed(() => {
           desc: t('memories.list.emptyEpisodesCheckedDesc'),
         }
   }
+  if (props.tab === 'episodes') {
+    return props.meLoaded && !props.hasChatModel
+      ? {
+          title: t('memories.list.emptyEpisodesNoChatTitle'),
+          desc: t('memories.list.emptyEpisodesNoChatDesc'),
+        }
+      : {
+          title: t('memories.list.emptyEpisodesTitle'),
+          desc: t('memories.list.emptyEpisodesDesc'),
+        }
+  }
   const key =
     props.tab === 'trash'
       ? 'memories.list.emptyTrashTitle'
-      : props.tab === 'episodes'
-        ? 'memories.list.emptyEpisodesTitle'
-        : props.tab === 'pinned'
-          ? 'memories.list.emptyPinnedTitle'
-          : props.tab === 'regular'
-            ? 'memories.list.emptyRegularTitle'
-            : 'memories.list.emptyAllTitle'
+      : props.tab === 'pinned'
+        ? 'memories.list.emptyPinnedTitle'
+        : props.tab === 'regular'
+          ? 'memories.list.emptyRegularTitle'
+          : 'memories.list.emptyAllTitle'
   return { title: t(key), desc: props.tab === 'all' ? t('memories.list.emptyAllDesc') : null }
 })
 
@@ -587,6 +601,17 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             @click="emit('update:episodeState', null)"
           >
             {{ t('memories.list.viewAllEpisodes') }}
+          </UButton>
+        </template>
+        <template v-else-if="tab === 'episodes' && meLoaded && !hasChatModel" #actions>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            :icon="hasEmbeddingModel ? icons.sliders : icons.models"
+            :to="settingsRoute(hasEmbeddingModel ? 'routing' : 'models')"
+          >
+            {{ t('memories.list.emptyEpisodesConfigureModels') }}
           </UButton>
         </template>
         <template v-else-if="tab === 'all'" #actions>

@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { provide } from 'vue'
+
+import { ACTION_TOOLTIP_PROVIDER } from './components/ui/ActionTooltip.vue'
 import UnsavedChangesModal from './components/UnsavedChangesModal.vue'
 import { nuxtUiLocale } from './i18n'
+
+provide(ACTION_TOOLTIP_PROVIDER, true)
 </script>
 
 <template>

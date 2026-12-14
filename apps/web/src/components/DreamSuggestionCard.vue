@@ -45,6 +45,7 @@ import { scrollIntoViewRespectingMotion, scrollToRespectingMotion } from '../mot
 import {
   buildEditedSuggestionPayload,
   computeSuggestionContentIntegrity,
+  DREAM_SYNC_STATE_TAG_CLASSES,
   hasSuggestionVersionDrift,
   resolveInitialEditBootMode,
 } from '../organize'
@@ -57,6 +58,7 @@ import SuggestionGuardStrip from './SuggestionGuardStrip.vue'
 import type { WidenedScopeFlags } from './SuggestionScopeMatrix.vue'
 import SuggestionSecretNotice from './SuggestionSecretNotice.vue'
 import SuggestionSourceLedger from './SuggestionSourceLedger.vue'
+import ActionTooltip from './ui/ActionTooltip.vue'
 import {
   readSessionDiffLayout,
   writeSessionDiffLayout,
@@ -158,14 +160,7 @@ const riskTagClass = computed(() => {
   return 'is-warn'
 })
 
-const syncStateTagClasses: Record<DreamSuggestionSyncState, string> = {
-  fresh: '',
-  replayable: 'is-info',
-  already_satisfied: 'is-ok',
-  conflicted: 'is-warn',
-  target_deleted: 'is-err',
-}
-const syncTagClass = computed(() => syncStateTagClasses[syncState.value])
+const syncTagClass = computed(() => DREAM_SYNC_STATE_TAG_CLASSES[syncState.value])
 
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
@@ -1108,6 +1103,7 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
     label: t('organize.card.reorganize'),
     icon: icons.refresh,
     disabled: !hasChatModel.value || actionLocked.value,
+    description: !hasChatModel.value ? t('organize.card.reorganizeNeedModel') : undefined,
     onSelect: () => void requestReorganize(),
   })
   if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
@@ -1654,18 +1650,22 @@ defineExpose({
               >
                 {{ t('organize.card.recalculateOnly') }}
               </UButton>
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.refresh"
-                :loading="reorganizing"
-                :disabled="!hasChatModel || actionLocked"
-                :title="!hasChatModel ? t('organize.card.reorganizeNeedModel') : undefined"
-                @click="requestReorganize"
+              <ActionTooltip
+                :text="!hasChatModel ? t('organize.card.reorganizeNeedModel') : null"
+                :target-disabled="!hasChatModel"
               >
-                {{ t('organize.card.reorganize') }}
-              </UButton>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.refresh"
+                  :loading="reorganizing"
+                  :disabled="!hasChatModel || actionLocked"
+                  @click="requestReorganize"
+                >
+                  {{ t('organize.card.reorganize') }}
+                </UButton>
+              </ActionTooltip>
               <UButton
                 v-if="!isMarkStale && !isLinkEntries"
                 size="sm"

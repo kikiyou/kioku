@@ -46,6 +46,12 @@ export const zhCNMemoriesListMessages = {
   'memories.list.emptyPinnedGroupTitle': '当前分组暂无常驻记忆',
   'memories.list.emptyTrashTitle': '回收站为空',
   'memories.list.emptyEpisodesTitle': '暂无近期摘要',
+  'memories.list.emptyEpisodesDesc':
+    '接入客户端的对话轮次将在空闲或满 10 轮后自动提炼至此，保留 14 天。',
+  'memories.list.emptyEpisodesNoChatTitle': '自动会话摘要未开启',
+  'memories.list.emptyEpisodesNoChatDesc':
+    '未配置对话模型时，对话轮次不会自动提炼为短期摘要；仍可手动或由客户端写入正式记忆。',
+  'memories.list.emptyEpisodesConfigureModels': '前往配置模型',
   'memories.list.emptyEpisodesUncheckedTitle': '暂无待整理摘要',
   'memories.list.emptyEpisodesUncheckedDesc':
     '当前有效会话摘要均已完成整理核查，可查看全部近期摘要。',

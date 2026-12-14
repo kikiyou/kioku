@@ -79,6 +79,10 @@ export const enMemoriesCaptureMessages = {
     'e.g. Prefer Markdown tables for trade-off comparisons, listing pros and costs…',
   'memories.capture.manualFallbackNote':
     'No chat model is configured. Switched to appending directly to a section or the end.',
+  'memories.capture.manualNoChatNote':
+    'Matching existing memories via full-text search for manual archiving. Enable a chat model to generate merge drafts automatically.',
+  'memories.capture.manualNoChatWithEmbeddingNote':
+    'Matching existing memories via semantic and full-text search for manual archiving. Enable a chat model to generate merge drafts automatically.',
   'memories.capture.goConfigModels': 'Configure models',
   'memories.capture.versionTag': 'Version {version}',
   'memories.capture.candidatesLabel': 'Candidate targets',

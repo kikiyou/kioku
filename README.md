@@ -18,10 +18,12 @@ assemble context automatically for the active device and realm while keeping sec
 </p>
 
 <p align="center">
+<a href="#optional-models">Optional Models</a> ·
 <a href="#quick-start">Quick Start</a> ·
 <a href="#connect">Connect</a> ·
 <a href="docs/README.md">Docs</a> ·
 <a href="docs/deploy.md">Deploy &amp; Operations</a> ·
+<a href="docs/model-selection.md">Model Selection</a> ·
 <a href="docs/migrate-from-lore.md">Migrate from Lore</a> ·
 <a href="docs/design.md">Design (zh-CN)</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">Plugins</a>
@@ -35,6 +37,29 @@ assemble context automatically for the active device and realm while keeping sec
 - **Decoupled Managed Credentials.** Memories and secrets are strictly decoupled—memory entries record only natural-language context (hosts, ports, roles, slugs) with no placeholders, while credentials (up to 32 named fields per record, optional `tags`, and plaintext-derived `uris`/`username` indexes) are stored separately in `credentials` with AES-256-GCM envelope encryption. Agents discover credentials via `kioku_list_credentials`, save via `kioku_save_credential`, inject secrets into CLI subprocesses via `kioku run` (with automatic stdout/stderr redaction), and—only on keys explicitly granted `can_reveal_credentials`—request specific fields on demand via `kioku_reveal_credential` (audited, rate-limited, and scrubbed before entering `turn_buffer`).
 - **Automatic Summaries & Review-First Organization.** A decoupled multi-provider model catalog with three routing slots (`embedding`, `organize`, `fast`), call logs, and real-time cost estimation powers background jobs. Kioku extracts session summaries from `turn.end` events and runs scheduled or queued sweeps (`Standard`, `Tidy`, `Cross-Memory`) producing seven suggestion types: distill summary, merge duplicates, mark stale, update content, tidy & refine, link memories, and adjust pin mode. Memories are never silently mutated—suggestions are reviewed on **Organize** and applied with optimistic version checks.
 - **Minimal 3+1 Console, Global i18n & Zero-External-Asset Self-Hosting.** A zero-radius paper-and-ink console (**Memories / Organize / Credentials / Settings**) with full version history (diff & restore), JSON/Markdown backup (including optional passphrase-encrypted credentials and [Lore migration](docs/migrate-from-lore.md)), and trilingual support (`en`, `zh-CN`, `zh-TW`) across the entire stack. Runs in two containers (Server + PostgreSQL) with zero third-party font or icon requests.
+
+## Optional Models
+
+Kioku does not require an embedding or chat model. Core memory and managed credential workflows work out of the box—add models anytime under **Settings › Models**:
+
+| Capability | No Models | Embedding Only | Chat Only | Embedding + Chat |
+|---|:-:|:-:|:-:|:-:|
+| Startup loading (pinned / index / project) | ● | ● | ● | ● |
+| Memory CRUD, 1-hop links & version history | ● | ● | ● | ● |
+| Full-text (`kioku_zh` BM25) & exact substring search | ● | ● | ● | ● |
+| Deterministic hygiene sweep (broken links & cleanup) | ● | ● | ● | ● |
+| Managed credentials & CLI injection | ● | ● | ● | ● |
+| Hybrid semantic & cross-lingual recall | — | ● | — | ● |
+| Quick capture archiving | ◐ Manual | ◐ Semantic match | ◐ Full-text + draft | ● Smart draft |
+| Automatic session summaries | — | — | ● | ● |
+| Tidy & refine (single and batch) | — | — | ● | ● |
+| Standard incremental organization | — | — | ◐ Full-text neighbors | ● |
+| Cross-memory organization (dedupe / reconcile / links) | — | — | ◐ Basic\* | ● |
+| Write-time preference conflict detection | — | — | — | ● |
+
+`●` Full · `◐` Fallback / Basic · `—` Off.  
+\* Without an embedding model, Cross-Memory still reconciles and links via 1-hop links, shared project, and full-text; corpus-wide semantic deduplication and cross-session habit mining require an embedding model.  
+Note: With a single chat model, fast tasks inherit the organize model by default. Adding an embedding model later automatically indexes existing memories; session turns sent without a chat model are not recorded retroactively. For model recommendations and `reasoningEffort` benchmarks, see [Model Selection & Reasoning Effort Guide](docs/model-selection.md).
 
 ## Quick Start
 
@@ -54,7 +79,7 @@ npx @kioku-memory/cli
 
 Running with no arguments launches an interactive wizard that detects installed coding agents, opens `/authorize` in your browser to approve with a confirmation code, and writes client configs automatically—plaintext access keys never pass through the browser.
 
-| Platform | Boot Load | Per-Turn Recall | Session Summary | Memory Tools |
+| Platform | Boot Load | Per-Turn Recall | Session Summary† | Memory Tools |
 |---|:-:|:-:|:-:|:-:|
 | Claude Code | ● | ● | ● | MCP |
 | Codex | ● | ● | ● | MCP |
@@ -70,7 +95,8 @@ Running with no arguments launches an interactive wizard that detects installed 
 | Oh My Pi | ● | ● | ● | Native\* |
 | Any MCP Client | — | — | — | MCP |
 
-\* `Hermes`, `OpenClaw`, `Hob`, and `Oh My Pi` forward up to 11 memory and credential tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.
+\* `Hermes`, `OpenClaw`, `Hob`, and `Oh My Pi` forward up to 11 memory and credential tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.  
+† Requires a chat model; Boot Load, Per-Turn Recall (full-text + 1-hop links), and MCP tools work with zero models.
 
 To inject managed credentials into a subprocess without exposing plaintext to an agent, run `kioku run -e VAR=<slug>[#<field>] -- <command>`. Platform plugins and the `kioku` / `kioku run` CLI are maintained in [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins). The MCP endpoint is `/v1/mcp` (Streamable HTTP), exposing up to 11 tools gated by access key permissions: `kioku_boot`, `kioku_search`, `kioku_get`, `kioku_history`, `kioku_browse`, `kioku_create`, `kioku_update`, `kioku_delete`, `kioku_list_credentials`, `kioku_save_credential`, and (opt-in) `kioku_reveal_credential`. See `/v1/openapi.json` for the complete HTTP contract.
 
@@ -84,8 +110,8 @@ Kioku supports **English (`en`)**, **Simplified Chinese (`zh-CN`)**, and **Tradi
 
 ## FAQ
 
-**Do I need an embedding or chat LLM API key to start using Kioku?**
-Both models are recommended for the full experience—a 1024-dim embedding model powers semantic search and deduplication, while a chat model powers automatic session summaries, quick capture, and review-first organization—and can be configured immediately after account creation. You can also skip model setup to start right away with startup loading, full-text search (`kioku_zh` BM25), manual editing, version history, and managed credentials; session summaries are not recorded retroactively while no chat model is configured, whereas adding an embedding model later automatically indexes existing memories.
+**Do I need an embedding or chat model API key to start using Kioku?**
+No. Startup loading, full-text (`kioku_zh` BM25) and exact search, 1-hop links, manual/MCP editing, version history, hygiene checks, and managed credentials work with zero models. See [Optional Models](#optional-models) for the full feature matrix across configurations; you can skip onboarding and add models later under **Settings › Models**.
 
 **Do credential secrets ever enter an AI agent's context?**
 Not by default. Memories never store secrets or credential placeholders, and `kioku_list_credentials` returns metadata only (`slug`, `uris`, `username`, field names). For CLI workflows, `kioku run` injects secret values directly into subprocess environment variables and redacts stdout/stderr. For browser login or shell-less assistants, keys with `can_reveal_credentials` explicitly enabled may call `kioku_reveal_credential` (always audited and rate-limited), and known secrets are scrubbed before session turns enter `turn_buffer`.

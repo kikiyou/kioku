@@ -10,7 +10,7 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.schedule.title': '定时计划',
   'settings.models.schedule.goOrganize': '前往整理',
   'settings.models.schedule.chatDisabledNotice':
-    '尚未启用深度整理对话模型，定时整理开启后不会实际执行。',
+    '尚未启用整理对话模型，可先预设周期；启用模型后将按已开启的计划自动执行。',
   'settings.models.schedule.sectionTitle': '自动整理周期',
   'settings.models.schedule.sectionLead': '三种整理各自独立计时，生成的建议进入整理页待确认。',
   'settings.models.schedule.standardLabel': '增量整理',
@@ -44,6 +44,10 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.schedule.intervalDaysParen': '（{count} 天）',
   'settings.models.schedule.intervalDaysHoursParen': '（{days} 天 {hours} 小时）',
   'settings.models.schedule.runNow': '立即运行',
+  'settings.models.schedule.runNowNeedModel': '需先启用整理对话模型',
+  'settings.models.schedule.awaitingModelBadge': '待启用模型',
+  'settings.models.schedule.awaitingModelHint': '启用整理对话模型后生效',
+  'settings.models.schedule.crossBasicMatchHint': '未启用嵌入模型，当前按双链、同项目与全文匹配',
   'settings.models.schedule.standardPendingBadge': '待整理 {count} 条',
 
   'settings.models.library.title': '模型库',

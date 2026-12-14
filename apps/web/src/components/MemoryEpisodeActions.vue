@@ -5,8 +5,13 @@ import { t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
 
+export const EDITOR_ORGANIZE_ACTIONS = [
+  { key: 'revise', labelKey: 'memories.editor.actionRevise', icon: icons.sparkles },
+  { key: 'tidy', labelKey: 'memories.editor.actionTidy', icon: icons.tidy },
+  { key: 'crossCheck', labelKey: 'memories.editor.actionCrossCheck', icon: icons.links },
+] as const
+
 export interface EditorOrganizeMenuInput {
-  hasChatModel: boolean
   hasEmbeddingModel: boolean
   onRefine: () => void
   onTidy: () => void
@@ -14,28 +19,20 @@ export interface EditorOrganizeMenuInput {
 }
 
 export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): DropdownMenuItem[][] {
-  if (!input.hasChatModel) {
-    return [
-      [
-        { type: 'label', label: t('memories.editor.needChatModel') },
-        {
-          label: t('memories.editor.goConfigModels'),
-          icon: icons.models,
-          to: settingsRoute(input.hasEmbeddingModel ? 'routing' : 'models'),
-        },
-      ],
-    ]
-  }
+  const handlers = {
+    revise: input.onRefine,
+    tidy: input.onTidy,
+    crossCheck: input.onCrossCheck,
+  } as const
   return [
-    [
-      { label: t('memories.editor.actionRevise'), icon: icons.sparkles, onSelect: input.onRefine },
-      { label: t('memories.editor.actionTidy'), icon: icons.tidy, onSelect: input.onTidy },
-      {
-        label: t('memories.editor.actionCrossCheck'),
-        icon: icons.links,
-        onSelect: input.onCrossCheck,
-      },
-    ],
+    EDITOR_ORGANIZE_ACTIONS.map((item) => ({
+      label: t(item.labelKey),
+      icon: item.icon,
+      ...(item.key === 'crossCheck' && !input.hasEmbeddingModel
+        ? { description: t('memories.editor.actionCrossCheckBasicDesc') }
+        : {}),
+      onSelect: handlers[item.key],
+    })),
   ]
 }
 

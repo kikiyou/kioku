@@ -18,10 +18,12 @@
 </p>
 
 <p align="center">
+<a href="#按需配置模型">按需配置模型</a> ·
 <a href="#快速开始">快速开始</a> ·
 <a href="#接入">接入</a> ·
 <a href="docs/zh-CN/README.md">文档索引</a> ·
 <a href="docs/zh-CN/deploy.md">部署与运维</a> ·
+<a href="docs/zh-CN/model-selection.md">模型选型</a> ·
 <a href="docs/zh-CN/migrate-from-lore.md">从 Lore 迁移</a> ·
 <a href="docs/design.md">设计</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">插件</a>
@@ -35,6 +37,29 @@
 - **独立加密托管凭据。** 记忆与凭据彻底解耦——记忆正文仅用自然语言记录服务地址、端口与角色（不再使用占位符），秘密统一存入独立键值对凭据库 `credentials`（单条支持最多 32 个命名字段、可选标签 `tags` 与明文派生索引 `uris`/`username`，AES-256-GCM 信封加密）。Agent 通过 `kioku_list_credentials` 发现凭据、`kioku_save_credential` 加密入库，命令行场景优先用 `kioku run` 原子注入子进程环境变量并对输出脱敏；网页登录等场景可在显式授予 `can_reveal_credentials` 的密钥上按需调 `kioku_reveal_credential`（强制审计与限频，且落库 `turn_buffer` 前自动回洗明文）。
 - **自动摘要与审阅式整理。** 解耦式多渠道模型库支持 `embedding` / `organize` / `fast` 三路功能选用、完整调用日志与实时费用估算。后台从 `turn.end` 提炼会话摘要，通过定时计划或串行任务队列执行增量整理（`Standard`）、规范整理（`Tidy`）与跨记忆整理（`Cross-Memory`），生成「提炼摘要、合并重复、标记过时、更新内容、规范精简、补全双链、调整常驻」七类建议；不静默篡改记忆，在 **整理** 页确认后按乐观版本校验落库。
 - **极简 3+1 管理界面、全局多语言与零外联自托管。** 纸墨零圆角控制台仅设 **记忆 / 整理 / 凭据 / 设置** 四项主导航，支持完整版本历史对比与还原、JSON / Markdown 备份导出（含可选口令加密凭据与[外部 Lore 迁移](docs/zh-CN/migrate-from-lore.md)）以及全栈三语支持（`en`、`zh-CN`、`zh-TW`）；服务端与 PostgreSQL 两个容器，不向第三方请求字体与图标。
+
+## 按需配置模型
+
+Kioku 不强制绑定嵌入或对话模型。零模型即可运行核心记忆与托管凭据服务，后续可随时在 **设置 › 模型库** 按需开启增强项：
+
+| 功能 | 零模型（开箱可用） | 仅嵌入模型 | 仅对话模型 | 嵌入 + 对话 |
+|---|:-:|:-:|:-:|:-:|
+| 会话启动加载（常驻 / 目录 / 项目索引） | ● | ● | ● | ● |
+| 记忆读写、双链扩散与版本历史 | ● | ● | ● | ● |
+| 中文全文（`kioku_zh` BM25）与精确子串检索 | ● | ● | ● | ● |
+| 结构检查（断链扫描与格式清理） | ● | ● | ● | ● |
+| 加密托管凭据与 CLI 注入 | ● | ● | ● | ● |
+| 语义与跨语言混合召回 | — | ● | — | ● |
+| 随手记归档 | ◐ 手动 | ◐ 语义匹配 | ◐ 全文 + 智能草稿 | ● 智能草稿 |
+| 自动会话摘要 | — | — | ● | ● |
+| 规范整理（单条与批量） | — | — | ● | ● |
+| 增量整理（Standard） | — | — | ◐ 全文近邻 | ● |
+| 跨记忆整理（去重 / 对账 / 补链） | — | — | ◐ 基础匹配\* | ● |
+| 写入期偏好冲突检测 | — | — | — | ● |
+
+`●` 完整可用 · `◐` 降级可用 · `—` 未启用。  
+\* 未启用嵌入模型时，跨记忆整理仍可基于双链、同项目与全文执行对账与补链；全库语义去重与跨会话偏好归纳需启用嵌入模型。  
+提示：仅配置 1 个对话模型时，快速任务默认继承整理模型；后续补配嵌入模型会自动为既有记忆建立向量索引，而未配置对话模型期间的会话摘要不会事后追补。对话模型与思考等级（`reasoningEffort`）的实测参考见 [模型选型与思考等级参考指南](docs/zh-CN/model-selection.md)。
 
 ## 快速开始
 
@@ -54,7 +79,7 @@ npx @kioku-memory/cli
 
 不带参数即可进入交互式向导：扫描本机已安装的 Coding Agent，选定后打开浏览器 `/authorize` 页面输入确认码批准，命令行为各工具写好配置，访问密钥明文全程不经过浏览器。
 
-| 平台 | 启动加载 | 每轮召回 | 会话摘要 | 记忆工具 |
+| 平台 | 启动加载 | 每轮召回 | 会话摘要† | 记忆工具 |
 |---|:-:|:-:|:-:|:-:|
 | Claude Code | ● | ● | ● | MCP |
 | Codex | ● | ● | ● | MCP |
@@ -70,7 +95,8 @@ npx @kioku-memory/cli
 | Oh My Pi | ● | ● | ● | 原生转发\* |
 | 任意 MCP 客户端 | — | — | — | MCP |
 
-\* `Hermes`、`OpenClaw`、`Hob` 与 `Oh My Pi` 在本地入口下通过插件原生转发 `/v1/mcp` 的至多 11 个工具；其余 8 个平台直接经由 MCP 接入。
+\* `Hermes`、`OpenClaw`、`Hob` 与 `Oh My Pi` 在本地入口下通过插件原生转发 `/v1/mcp` 的至多 11 个工具；其余 8 个平台直接经由 MCP 接入。  
+† 需启用对话模型；启动加载、每轮召回（全文与一跳双链）及 MCP 工具均可在零模型下使用。
 
 执行需要凭据的命令时，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 在子进程内原子注入并自动脱敏输出。各平台插件与 `kioku` / `kioku run` 命令行维护在 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端点为 `/v1/mcp`（Streamable HTTP），按访问密钥权限提供至多 11 个工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`、`kioku_save_credential` 及（可选开启）`kioku_reveal_credential`，完整 HTTP 契约见 `/v1/openapi.json`。
 
@@ -85,7 +111,7 @@ Kioku 全栈原生支持 **English（`en`）**、**简体中文（`zh-CN`）** �
 ## 常见问题
 
 **开始使用 Kioku 前必须配置嵌入模型或对话模型 API Key 吗？**
-推荐在初始化建好账号后随引导一并配置：1024 维嵌入模型驱动语义检索与查重关联，对话模型驱动自动会话摘要、随手记归并与审阅式整理。暂未备妥时也可以先跳过——常驻加载、中文全文检索（`kioku_zh` BM25）、手动读写、版本历史与托管凭据仍可直接使用；未配置对话模型期间的会话摘要不会记录且无法追补，而稍后补配嵌入模型时会自动为既有记忆建立向量索引。
+不需要。常驻加载、中文全文（`kioku_zh` BM25）与精确检索、一跳双链、手动与 MCP 读写、版本历史、结构检查及托管凭据均可零模型直接使用；各配置档位的完整功能状态见 [按需配置模型](#按需配置模型)，初始化时可直接跳过并在 **设置 › 模型库** 随时补配。
 
 **托管凭据的明文会进入 AI Agent 的上下文吗？**
 默认不会。记忆正文不存放明文秘密或凭据占位符，`kioku_list_credentials` 也只返回元数据（`slug`、网址、用户名、字段名）。命令行执行时由 `kioku run` 直接将明文注入子进程环境变量并对标准输出/错误脱敏；仅对显式开启 `can_reveal_credentials` 的主力密钥，才允许网页登录或无 shell 助手按需调用 `kioku_reveal_credential`（强制审计与限频），且已知明文在进入 `turn_buffer` 前会自动回洗。

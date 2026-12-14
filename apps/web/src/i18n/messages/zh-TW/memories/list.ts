@@ -48,6 +48,12 @@ export const zhTWMemoriesListMessages = {
   'memories.list.emptyPinnedGroupTitle': '目前分組暫無常駐記憶',
   'memories.list.emptyTrashTitle': '回收站為空',
   'memories.list.emptyEpisodesTitle': '暫無近期摘要',
+  'memories.list.emptyEpisodesDesc':
+    '接入用戶端的對話輪次將於閒置或滿 10 輪後自動提煉至此，保留 14 天。',
+  'memories.list.emptyEpisodesNoChatTitle': '自動工作階段摘要未開啟',
+  'memories.list.emptyEpisodesNoChatDesc':
+    '未設定對話模型時，對話輪次不會自動提煉為短期摘要；仍可手動或由用戶端寫入正式記憶。',
+  'memories.list.emptyEpisodesConfigureModels': '前往設定模型',
   'memories.list.emptyEpisodesUncheckedTitle': '暫無待整理摘要',
   'memories.list.emptyEpisodesUncheckedDesc':
     '目前有效工作階段摘要均已完成整理核查，可檢視全部近期摘要。',

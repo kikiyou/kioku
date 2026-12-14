@@ -31,6 +31,12 @@ export const zhTWOrganizeInboxMessages = {
   'organize.rail.suggestionKinds': '建議類型',
   'organize.rail.filterByKindAriaLabel': '依建議類型篩選',
   'organize.rail.startOrganize': '發起整理',
+  'organize.rail.noModelBadge': '無需模型',
+  'organize.rail.chatModelRequiredGroup': '需對話模型',
+  'organize.rail.needChatModelTooltip': '需啟用整理對話模型後使用',
+  'organize.rail.basicMatchBadge': '基礎比對',
+  'organize.rail.crossMemoryBasicTooltip':
+    '未啟用嵌入模型：目前依雙鏈、同專案與全文比對；全庫語意查重與跨工作階段偏好歸納需啟用嵌入模型',
   'organize.rail.standardTooltip': '整理近期新增或變動的記憶與工作階段摘要',
   'organize.rail.tidyTooltip': '逐條規範標題、補全概要並歸檔舊日誌',
   'organize.rail.tidyEmptyTooltip': '目前暫無待規範記憶',
@@ -211,9 +217,11 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.searchAriaLabel': '篩選待確認建議',
   'organize.inbox.filterBarAriaLabel': '建議清單篩選與重新整理',
   'organize.inbox.queueBreakdown': '核對 {review} · 可批次 {safe}',
-  'organize.inbox.noChatModelNote': '尚未設定對話模型，自動整理未啟用；仍可執行結構檢查。',
+  'organize.inbox.noChatModelNote':
+    '未啟用整理對話模型：結構檢查與既有待確認建議仍可正常使用；設定後開啟自動整理。',
   'organize.inbox.noEmbeddingModelNote':
-    '尚未啟用嵌入模型，重複合併與跨工作階段偏好歸納依賴 1024 維向量索引。',
+    '未啟用嵌入模型：跨記憶整理仍可依雙鏈、同專案與全文執行；全庫語意查重與跨工作階段偏好歸納需啟用嵌入模型。',
+  'organize.inbox.dismissModelNotice': '暫不提醒',
   'organize.inbox.groupReviewHeading': '逐條核對（{count}）',
   'organize.inbox.highRiskMarkTitle': '高風險項須展開核對，不可批次勾選',
   'organize.inbox.mediumRiskMarkTitle': '正文變動項須核對後套用',

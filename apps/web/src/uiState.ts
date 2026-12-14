@@ -10,6 +10,8 @@ export const UI_STORAGE_KEYS = {
   tasksDismissedIssueIds: 'kioku:tasks:dismissed-issue-ids',
   inboxFailureDismissedAt: 'kioku:inbox:failure-dismissed-at',
   modelsNoticeDismissed: 'kioku:memories:models-notice-dismissed',
+  organizeNoChatNoticeDismissed: 'kioku:organize:no-chat-notice-dismissed',
+  organizeNoEmbeddingNoticeDismissed: 'kioku:organize:no-embedding-notice-dismissed',
 } as const
 
 type StoredStringListener = (value: string | null) => void

@@ -29,6 +29,12 @@ export const zhCNOrganizeInboxMessages = {
   'organize.rail.suggestionKinds': '建议类型',
   'organize.rail.filterByKindAriaLabel': '按建议类型筛选',
   'organize.rail.startOrganize': '发起整理',
+  'organize.rail.noModelBadge': '无需模型',
+  'organize.rail.chatModelRequiredGroup': '需对话模型',
+  'organize.rail.needChatModelTooltip': '需启用整理对话模型后使用',
+  'organize.rail.basicMatchBadge': '基础匹配',
+  'organize.rail.crossMemoryBasicTooltip':
+    '未启用嵌入模型：当前按双链、同项目与全文匹配；全库语义查重与跨会话偏好归纳需启用嵌入模型',
   'organize.rail.standardTooltip': '整理近期新增或改动的记忆与会话摘要',
   'organize.rail.tidyTooltip': '逐条规范标题、补全概要并归档旧日志',
   'organize.rail.tidyEmptyTooltip': '当前暂无待规范记忆',
@@ -208,9 +214,11 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.searchAriaLabel': '筛选待确认建议',
   'organize.inbox.filterBarAriaLabel': '建议列表筛选与刷新',
   'organize.inbox.queueBreakdown': '核对 {review} · 可批量 {safe}',
-  'organize.inbox.noChatModelNote': '尚未配置对话模型，自动整理未启用；仍可执行结构检查。',
+  'organize.inbox.noChatModelNote':
+    '未启用整理对话模型：结构检查与既有待确认建议仍可正常使用；配置后开启自动整理。',
   'organize.inbox.noEmbeddingModelNote':
-    '尚未启用嵌入模型，重复合并与跨会话偏好归纳依赖 1024 维向量索引。',
+    '未启用嵌入模型：跨记忆整理仍可基于双链、同项目与全文运行；全库语义查重与跨会话偏好归纳需启用嵌入模型。',
+  'organize.inbox.dismissModelNotice': '暂不提醒',
   'organize.inbox.groupReviewHeading': '逐条核对（{count}）',
   'organize.inbox.highRiskMarkTitle': '高风险项须展开核对，不可批量勾选',
   'organize.inbox.mediumRiskMarkTitle': '正文变动项须核对后应用',

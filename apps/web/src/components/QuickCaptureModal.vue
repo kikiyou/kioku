@@ -55,12 +55,12 @@ import { newCredentialRoute, settingsRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
+import QuickCaptureManualNotice from './QuickCaptureManualNotice.vue'
 import MemoryContent from './MemoryContent.vue'
 import MemoryCreateFields from './MemoryCreateFields.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
 import DiffViewer from './ui/DiffViewer.vue'
-import NoteLine from './ui/NoteLine.vue'
 import PropertyList from './ui/PropertyList.vue'
 
 const END_SECTION = '__end__'
@@ -89,8 +89,9 @@ const { me } = useSession()
 const { getKbdKey } = useKbd()
 
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const hasEmbeddingModel = computed(() => Boolean(me.data.value?.hasEmbeddingModel))
 const modelConfigRoute = computed(() =>
-  settingsRoute(me.data.value?.hasEmbeddingModel ? 'routing' : 'models'),
+  settingsRoute(hasEmbeddingModel.value ? 'routing' : 'models'),
 )
 const submitShortcut = computed(() => {
   const mod = getKbdKey('meta')?.trim() || 'Ctrl'
@@ -1031,20 +1032,13 @@ onBeforeUnmount(() => {
 
       <!-- 预览与确认阶段 -->
       <div v-else-if="plan" class="space-y-3.5">
-        <NoteLine v-if="plan.mode === 'manual'" tone="warning" flush>
-          {{ plan.fallbackReason ?? t('memories.capture.manualFallbackNote') }}
-          <template v-if="!hasChatModel" #actions>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.models"
-              :to="modelConfigRoute"
-            >
-              {{ t('memories.capture.goConfigModels') }}
-            </UButton>
-          </template>
-        </NoteLine>
+        <QuickCaptureManualNotice
+          v-if="plan.mode === 'manual'"
+          :has-chat-model="hasChatModel"
+          :has-embedding-model="hasEmbeddingModel"
+          :fallback-reason="plan.fallbackReason"
+          :model-config-route="modelConfigRoute"
+        />
 
         <!-- 方案横幅 -->
         <div

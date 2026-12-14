@@ -723,10 +723,10 @@ export function evaluateDreamResponse(
   for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const rec = item as Record<string, unknown>
-    const kind =
-      typeof rec.kind === 'string' && DREAM_KIND_SET.has(rec.kind)
-        ? (rec.kind as DreamSuggestionKind)
-        : null
+    const blankKind = typeof rec.kind === 'string' && !rec.kind.trim()
+    const k = rec.kind === undefined || rec.kind === null || blankKind ? rec.action : rec.kind
+    const norm = typeof k === 'string' ? k.trim().toLowerCase() : ''
+    const kind = DREAM_KIND_SET.has(norm) ? (norm as DreamSuggestionKind) : null
     if (!kind || kind === 'tidy') continue
     if (options.allowedKinds && !options.allowedKinds.has(kind)) continue
 

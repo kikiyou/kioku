@@ -17,6 +17,7 @@ import { settingsRoute } from '../routes'
 import { OPEN_BACKGROUND_TASKS } from '../taskCenter'
 import { formatRelative, formatTime } from '../time'
 import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
+import ActionTooltip from './ui/ActionTooltip.vue'
 
 export type { OrganizeScheduleItem }
 
@@ -38,6 +39,7 @@ const props = withDefaults(
     tidyPendingCount: number
     standardPending?: StandardPendingSummary | null
     hasChatModel: boolean
+    hasEmbeddingModel?: boolean
     modelConfigTab?: 'models' | 'routing'
     meLoaded: boolean
     state: DreamState | null
@@ -68,6 +70,7 @@ const props = withDefaults(
   }>(),
   {
     standardPending: null,
+    hasEmbeddingModel: true,
     organizeModel: null,
     modelConfigTab: 'routing',
     standardMenuItems: () => [],
@@ -242,12 +245,73 @@ function openFailureDetails() {
             color="primary"
             variant="solid"
             :icon="icons.shieldCheck"
+            :title="t('organize.rail.hygieneTooltip')"
             block
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('openSweep')"
           >
-            {{ t('organize.actions.hygieneCheck') }}
+            <span class="k-truncate">{{ t('organize.actions.hygieneCheck') }}</span>
+            <template #trailing>
+              <span class="k-tag pending-chip is-on-solid ms-auto shrink-0">
+                {{ t('organize.rail.noModelBadge') }}
+              </span>
+            </template>
           </UButton>
+          <div class="rail-action-group-title">{{ t('organize.rail.chatModelRequiredGroup') }}</div>
+          <ActionTooltip
+            :text="t('organize.rail.needChatModelTooltip')"
+            :side="inDrawer ? 'top' : 'right'"
+            target-disabled
+            block
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.sparkles"
+              disabled
+              block
+              class="justify-start gap-1.5 px-2 py-1"
+            >
+              <span class="k-truncate">{{ standardLabel || dreamModeLabels.standard }}</span>
+            </UButton>
+          </ActionTooltip>
+          <ActionTooltip
+            :text="t('organize.rail.needChatModelTooltip')"
+            :side="inDrawer ? 'top' : 'right'"
+            target-disabled
+            block
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.tidy"
+              disabled
+              block
+              class="justify-start gap-1.5 px-2 py-1"
+            >
+              <span class="k-truncate">{{ dreamModeLabels.tidy }}</span>
+            </UButton>
+          </ActionTooltip>
+          <ActionTooltip
+            :text="t('organize.rail.needChatModelTooltip')"
+            :side="inDrawer ? 'top' : 'right'"
+            target-disabled
+            block
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.links"
+              disabled
+              block
+              class="justify-start gap-1.5 px-2 py-1"
+            >
+              <span class="k-truncate">{{ dreamModeLabels.cross_memory }}</span>
+            </UButton>
+          </ActionTooltip>
           <UButton
             size="xs"
             color="neutral"
@@ -255,7 +319,7 @@ function openFailureDetails() {
             :icon="modelConfigTab === 'models' ? icons.models : icons.sliders"
             :to="settingsRoute(modelConfigTab)"
             block
-            class="justify-start gap-1.5 px-2 py-1"
+            class="mt-1 justify-start gap-1.5 px-2 py-1"
           >
             {{
               modelConfigTab === 'models'
@@ -373,19 +437,34 @@ function openFailureDetails() {
             </template>
           </UButton>
 
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="icons.links"
-            :disabled="crossMemoryDisabled"
-            :title="t('organize.rail.crossMemoryTooltip')"
+          <ActionTooltip
+            :text="
+              meLoaded && !hasEmbeddingModel
+                ? t('organize.rail.crossMemoryBasicTooltip')
+                : t('organize.rail.crossMemoryTooltip')
+            "
+            :side="inDrawer ? 'top' : 'right'"
+            :target-disabled="crossMemoryDisabled"
             block
-            class="justify-start gap-1.5 px-2 py-1"
-            @click="emit('runCrossMemory')"
           >
-            {{ dreamModeLabels.cross_memory }}
-          </UButton>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.links"
+              :disabled="crossMemoryDisabled"
+              block
+              class="justify-start gap-1.5 px-2 py-1"
+              @click="emit('runCrossMemory')"
+            >
+              <span class="k-truncate">{{ dreamModeLabels.cross_memory }}</span>
+              <template v-if="meLoaded && !hasEmbeddingModel" #trailing>
+                <span class="k-tag pending-chip ms-auto shrink-0">
+                  {{ t('organize.rail.basicMatchBadge') }}
+                </span>
+              </template>
+            </UButton>
+          </ActionTooltip>
 
           <UButton
             size="xs"
@@ -605,7 +684,15 @@ function openFailureDetails() {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 0 4px;
+  padding: 0;
+}
+.rail-action-group-title {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-dimmed);
 }
 .rail-action-right {
   display: inline-flex;
@@ -622,7 +709,7 @@ function openFailureDetails() {
 }
 .pending-chip {
   min-height: auto;
-  padding: 0 5px;
+  padding: 0 4px;
   font-weight: 600;
   line-height: 1.3;
 }

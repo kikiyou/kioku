@@ -38,6 +38,27 @@ export const zhCNSettingsPageMessages = {
   'settings.features.enabledToast': '已启用托管凭据',
   'settings.features.disabledToast': '已停用托管凭据',
   'settings.features.saveFailed': '保存系统功能设置失败',
+  'settings.features.confirmDisableTitle': '停用托管凭据？',
+  'settings.features.confirmDisableAction': '停用托管凭据',
+  'settings.features.confirmDisableImpactApi':
+    '所有凭据接口、命令行取值与 MCP 凭据工具将立即拒绝访问。',
+  'settings.features.confirmDisableImpactUi':
+    '导航栏隐藏「凭据」入口，停用期间新签发或授权的访问密钥将不授予凭据权限。',
+  'settings.features.confirmDisableImpactEmpty': '随时可在此页面重新启用。',
+  'settings.features.confirmDisableImpactDormantOne':
+    '已保存的 1 条加密凭据不会删除，将保留为休眠状态直至重新启用。',
+  'settings.features.confirmDisableImpactDormantMany':
+    '已保存的 {count} 条加密凭据不会删除，将保留为休眠状态直至重新启用。',
+  'settings.features.confirmEnableTitle': '启用托管凭据？',
+  'settings.features.confirmEnableAction': '启用托管凭据',
+  'settings.features.confirmEnableImpactUi':
+    '恢复导航栏「凭据」入口、凭据管理页面与相关接口及命令行访问。',
+  'settings.features.confirmEnableImpactKeys':
+    '先前已授权凭据权限的访问密钥将恢复对应的凭据接口与 MCP 工具能力。',
+  'settings.features.confirmEnableImpactDormantOne': '1 条休眠加密凭据将恢复可用。',
+  'settings.features.confirmEnableImpactDormantMany': '{count} 条休眠加密凭据将恢复可用。',
+  'settings.features.confirmEnableImpactNoMasterKey':
+    '当前实例未配置 KIOKU_MASTER_KEY，启用后暂无法保存新的加密凭据。',
 
   'settings.about.title': '关于',
   'settings.about.subtitle': '查看服务版本、运行环境、数据规模与开源信息。',
