@@ -121,6 +121,8 @@ export const enMemoriesCaptureMessages = {
     'Continuing sends plaintext to the configured chat model endpoint and may write it into memory content.',
   'memories.capture.plainConfirmSearchConsequence':
     'Continuing may write plaintext into memory content. Save it as a managed credential first.',
+  'memories.capture.plainConfirmSearchConsequenceNoCreds':
+    'Continuing may write plaintext into memory content. Remove sensitive text before saving.',
   'memories.capture.plainConfirmAction': 'Continue with plaintext',
   'memories.capture.discardTitleRefine': 'Discard current revision draft?',
   'memories.capture.discardTitleCapture': 'Discard current quick capture?',

@@ -112,6 +112,8 @@ export const zhTWMemoriesCaptureMessages = {
     '繼續傳送會將明文提交至已設定的對話模型介面，並可能隨草稿寫入記憶正文。',
   'memories.capture.plainConfirmSearchConsequence':
     '繼續操作可能將明文隨草稿寫入記憶正文，建議先轉存為託管憑證。',
+  'memories.capture.plainConfirmSearchConsequenceNoCreds':
+    '繼續操作可能將明文隨草稿寫入記憶正文，建議先從輸入中移除敏感內容。',
   'memories.capture.plainConfirmAction': '仍以明文繼續',
   'memories.capture.discardTitleRefine': '放棄目前修訂草稿？',
   'memories.capture.discardTitleCapture': '放棄目前隨手記內容？',

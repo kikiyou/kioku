@@ -50,11 +50,12 @@ afterEach(() => {
 })
 
 describe('路由表与地址辅助函数', () => {
-  it('全部路由不包含旧版记忆圈前缀，设置页兼容旧路径并支持九子视图直达', () => {
+  it('全部路由不包含旧版记忆圈前缀，设置页兼容旧路径并支持十子视图直达', () => {
     const paths = routes.flatMap((r) => [r.path, ...(r.children ?? []).map((c) => c.path)])
     expect(paths.some((p) => p.includes('circle') || p.includes('space'))).toBe(false)
     expect(SETTINGS_SECTIONS).toEqual([
       'keys',
+      'features',
       'models',
       'routing',
       'schedule',
@@ -77,6 +78,7 @@ describe('路由表与地址辅助函数', () => {
     expect(credentialRoute('prod-db')).toEqual({ name: 'credentials', query: { id: 'prod-db' } })
     expect(credentialLogsRoute()).toEqual({ name: 'credentials', query: { view: 'logs' } })
     expect(newCredentialRoute()).toEqual({ name: 'credentials', query: { new: '1' } })
+    expect(settingsRoute('features')).toEqual({ name: 'settings', params: { tab: 'features' } })
     expect(settingsRoute('models')).toEqual({ name: 'settings', params: { tab: 'models' } })
     expect(settingsRoute('routing')).toEqual({ name: 'settings', params: { tab: 'routing' } })
     expect(settingsRoute('embed')).toEqual({ name: 'settings', params: { tab: 'embed' } })
@@ -94,6 +96,7 @@ describe('路由表与地址辅助函数', () => {
 
     expect(resolveSettingsSection(undefined)).toBe('keys')
     expect(resolveSettingsSection('keys')).toBe('keys')
+    expect(resolveSettingsSection('features')).toBe('features')
     expect(resolveSettingsSection('models')).toBe('models')
     expect(resolveSettingsSection('routing')).toBe('routing')
     expect(resolveSettingsSection('embed')).toBe('routing')

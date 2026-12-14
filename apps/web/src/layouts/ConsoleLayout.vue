@@ -280,6 +280,10 @@ interface NavItem {
   count?: number | undefined
 }
 
+const credentialsEnabled = computed(
+  () => me.data.value !== null && (me.data.value?.features?.credentials ?? true),
+)
+
 const navItems = computed<NavItem[]>(() => [
   {
     label: t('nav.memories'),
@@ -294,12 +298,16 @@ const navItems = computed<NavItem[]>(() => [
     routeName: 'organize',
     count: inboxBadge.value,
   },
-  {
-    label: t('nav.credentials'),
-    icon: icons.credentials,
-    to: { name: 'credentials' },
-    routeName: 'credentials',
-  },
+  ...(credentialsEnabled.value
+    ? [
+        {
+          label: t('nav.credentials'),
+          icon: icons.credentials,
+          to: { name: 'credentials' },
+          routeName: 'credentials',
+        },
+      ]
+    : []),
   {
     label: t('nav.settings'),
     icon: icons.settings,

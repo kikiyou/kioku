@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createRoute, z } from '@hono/zod-openapi'
 import {
   CreateCredentialRequest,
+  CREDENTIALS_DISABLED_CODE,
   CredentialListResponse,
   CredentialMeta,
   CredentialSlug,
@@ -31,6 +32,7 @@ import { firstIssue, jsonBody, jsonResponse, router } from '../http/openapi'
 import { sanitizeAuditPurpose } from '../http/redact'
 import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { isCredentialsEnabled } from '../system/features'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -130,7 +132,19 @@ const keyUpsertRoute = createRoute({
 export function credentialRoutes(deps: Deps, credentials: CredentialService) {
   const trustedProxies = deps.trustedProxies ?? 0
   const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
+  const requireCredentialsEnabled = async (
+    c: Parameters<typeof localeOf>[0],
+    next: () => Promise<void>,
+  ) => {
+    if (!(await isCredentialsEnabled(deps.db))) {
+      throw new MemoryError(403, t(localeOf(c), 'cred.featureDisabled'), CREDENTIALS_DISABLED_CODE)
+    }
+    await next()
+  }
   const app = router()
+  app.use('/console/credentials', requireCredentialsEnabled)
+  app.use('/console/credentials/*', requireCredentialsEnabled)
+  app
     .openapi(listRoute, async (c) => c.json({ items: await credentials.list() }, 200))
     .openapi(createRouteDef, async (c) => {
       const actor = consoleAuditActor(c, trustedProxies)
@@ -244,7 +258,10 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
     })
 
   const keyApp = router()
+  keyApp.use('/credentials', requireKey(deps))
   keyApp.use('/credentials/*', requireKey(deps))
+  keyApp.use('/credentials', requireCredentialsEnabled)
+  keyApp.use('/credentials/*', requireCredentialsEnabled)
   keyApp
     .openapi(keyListRoute, async (c) => {
       const key = c.get('key')

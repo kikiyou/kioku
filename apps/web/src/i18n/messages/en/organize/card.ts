@@ -73,6 +73,10 @@ export const enOrganizeCardMessages = {
     'Detected 1 suspected plaintext credential. Store it as a managed credential and remove it from content.',
   'organize.card.secretWarningBanner':
     'Detected {count} suspected plaintext credentials. Store them as managed credentials and remove them from content.',
+  'organize.card.secretWarningBannerOneNoCreds':
+    'Detected 1 suspected plaintext credential. Move it to a credential manager and remove it from content.',
+  'organize.card.secretWarningBannerNoCreds':
+    'Detected {count} suspected plaintext credentials. Move them to a credential manager and remove them from content.',
   'organize.card.newCredential': 'New credential',
 
   'organize.card.integrityMissingLinks': 'Missing wiki-links: {links}',

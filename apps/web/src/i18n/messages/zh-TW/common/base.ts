@@ -53,6 +53,7 @@ export const zhTWCommonBaseMessages = {
   'route.organize': '整理',
   'route.credentials': '憑證',
   'route.settings.keys': '終端與金鑰',
+  'route.settings.features': '系統功能',
   'route.settings.models': '模型庫',
   'route.settings.routing': '功能選用',
   'route.settings.schedule': '排程計畫',
@@ -87,6 +88,8 @@ export const zhTWCommonBaseMessages = {
   'layout.searchNoMatch': '暫無符合項目',
 
   'search.settings.keys': '設定 · 終端與金鑰',
+  'search.settings.features': '設定 · 系統功能',
+  'search.settings.featuresSuffix': '託管憑證等內建模組開關',
   'search.settings.models': '設定 · 模型庫',
   'search.settings.modelsSuffix': '通道與對話、嵌入模型',
   'search.settings.routing': '設定 · 功能選用',

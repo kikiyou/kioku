@@ -123,6 +123,7 @@ const ACTION_LABEL_KEYS: Record<AuditAction, WebMessageKey> = {
   'transfer.import': 'settings.audit.action.transfer.import',
   'entry.delete_permanent': 'settings.audit.action.entry.delete_permanent',
   'settings.models_update': 'settings.audit.action.settings.models_update',
+  'settings.features_update': 'settings.audit.action.settings.features_update',
 }
 
 const ACTION_ICONS: Record<AuditAction, string> = {
@@ -145,6 +146,7 @@ const ACTION_ICONS: Record<AuditAction, string> = {
   'transfer.import': icons.fileUp,
   'entry.delete_permanent': icons.remove,
   'settings.models_update': icons.sliders,
+  'settings.features_update': icons.features,
 }
 
 export function auditActionLabel(action: string, meta?: Record<string, unknown> | null): string {
@@ -459,6 +461,14 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
             'settings.audit.meta.modelsSlotsChanged',
           ),
         )
+      }
+      break
+    }
+    case 'settings.features_update': {
+      if (meta.nextCredentials === true) {
+        parts.push(t('settings.audit.meta.featuresCredentialsEnabled'))
+      } else if (meta.nextCredentials === false) {
+        parts.push(t('settings.audit.meta.featuresCredentialsDisabled'))
       }
       break
     }

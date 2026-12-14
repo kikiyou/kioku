@@ -71,6 +71,7 @@ function makeMe(): MeResponse {
     hasChatModel: true,
     hasEmbeddingModel: true,
     modelOnboardingPending: false,
+    features: { credentials: true },
     version: '0.7.0',
   }
 }

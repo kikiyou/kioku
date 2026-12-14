@@ -128,12 +128,16 @@ export function filterActiveKeys(
   })
 }
 
-export function buildKeyFilterOptions(keys: readonly ApiKeyView[]): {
+export function buildKeyFilterOptions(
+  keys: readonly ApiKeyView[],
+  options: { credentialsEnabled?: boolean } = {},
+): {
   runtimes: KeyFilterOption[]
   envs: KeyFilterOption[]
   realms: KeyFilterOption[]
   permissions: KeyFilterOption[]
 } {
+  const credentialsEnabled = options.credentialsEnabled ?? true
   const runtimeCounts = new Map<string, number>()
   const envCounts = new Map<string, number>()
   const realmCounts = new Map<string, number>()
@@ -236,15 +240,19 @@ export function buildKeyFilterOptions(keys: readonly ApiKeyView[]): {
       shortLabel: t('keyFilters.allPermissions'),
       count: keys.length,
     },
-    {
-      value: 'credentials',
-      label:
-        credentialCount > 0
-          ? t('keyFilters.permission.credentialsCount', { count: credentialCount })
-          : t('keyFilters.permission.credentials'),
-      shortLabel: t('keyFilters.permission.credentials'),
-      count: credentialCount,
-    },
+    ...(credentialsEnabled
+      ? [
+          {
+            value: 'credentials',
+            label:
+              credentialCount > 0
+                ? t('keyFilters.permission.credentialsCount', { count: credentialCount })
+                : t('keyFilters.permission.credentials'),
+            shortLabel: t('keyFilters.permission.credentials'),
+            count: credentialCount,
+          },
+        ]
+      : []),
     {
       value: 'readonly',
       label:
@@ -266,11 +274,13 @@ export function pruneStaleKeyFilter(
   const validRuntimes = new Set(options.runtimes.map((o) => o.value))
   const validEnvs = new Set(options.envs.map((o) => o.value))
   const validRealms = new Set(options.realms.map((o) => o.value))
+  const validPermissions = new Set(options.permissions.map((o) => o.value))
   return {
     ...filter,
     runtime: validRuntimes.has(filter.runtime) ? filter.runtime : KEY_FILTER_ALL,
     env: validEnvs.has(filter.env) ? filter.env : KEY_FILTER_ALL,
     realm: validRealms.has(filter.realm) ? filter.realm : KEY_FILTER_ALL,
+    permission: validPermissions.has(filter.permission) ? filter.permission : 'all',
   }
 }
 

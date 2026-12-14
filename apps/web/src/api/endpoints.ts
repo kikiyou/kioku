@@ -17,6 +17,7 @@ import {
   EntryHistoryResponse,
   EntryListResponse,
   EntryView,
+  FeaturesSettingsResponse,
   HygieneSweepApplyResponse,
   HygieneSweepPreviewResponse,
   ImportApplyResponse,
@@ -83,6 +84,7 @@ import {
   type UpdateCheckPreferenceRequest,
   type UpdateCredentialRequest,
   type UpdateEntryRequest,
+  type UpdateFeaturesRequest,
   type UpdateLocaleSettingsRequest,
   type UpdateModelUsageConfigRequest,
   type UpdateModelsSettingsRequest,
@@ -392,6 +394,10 @@ export const api = {
     request('GET', '/console/settings/locale', { schema: LocaleSettingsResponse }),
   updateLocaleSettings: (body: UpdateLocaleSettingsRequest) =>
     request('PUT', '/console/settings/locale', { body, schema: LocaleSettingsResponse }),
+  featuresSettings: () =>
+    request('GET', '/console/settings/features', { schema: FeaturesSettingsResponse }),
+  updateFeaturesSettings: (body: UpdateFeaturesRequest) =>
+    request('PUT', '/console/settings/features', { body, schema: FeaturesSettingsResponse }),
   modelsSettings: () =>
     request('GET', '/console/settings/models', { schema: ModelsSettingsResponse }),
   saveModelsSettings: (body: UpdateModelsSettingsRequest) =>

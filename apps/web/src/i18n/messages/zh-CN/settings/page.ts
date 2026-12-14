@@ -5,6 +5,7 @@ export const zhCNSettingsPageMessages = {
   'settings.page.groupModels': '模型与整理',
   'settings.page.groupAccount': '账号与数据',
   'settings.page.navKeys': '终端与密钥',
+  'settings.page.navFeatures': '系统功能',
   'settings.page.navModels': '模型库',
   'settings.page.navRouting': '功能选用',
   'settings.page.navSchedule': '定时计划',
@@ -16,6 +17,27 @@ export const zhCNSettingsPageMessages = {
   'settings.page.navAria': '设置目录',
   'settings.page.mobileNavAria': '设置子页切换',
   'settings.page.errorCallsAria': '{count} 次失败',
+
+  'settings.features.title': '系统功能',
+  'settings.features.statusSummary': '已启用 {enabled}/{total} 项模块',
+  'settings.features.sectionModules': '可选模块',
+  'settings.features.modulesLead':
+    '按需启用或停用内置模块；停用仅隐藏界面入口并暂停相关接口，不会删除库中已有数据。',
+  'settings.features.credentialsTitle': '托管凭据',
+  'settings.features.credentialsDesc':
+    '集中加密保存账号密码与接口令牌，提供命令行注入、客户端按需读取以及访问密钥凭据权限控制。',
+  'settings.features.credentialsToggleAria': '托管凭据开关',
+  'settings.features.optionEnabled': '启用',
+  'settings.features.optionDisabled': '停用',
+  'settings.features.dormantNoteOne':
+    '库中仍保留 1 条加密凭据处于休眠状态；停用期间无法读取或修改，重新启用即可无损恢复。',
+  'settings.features.dormantNoteMany':
+    '库中仍保留 {count} 条加密凭据处于休眠状态；停用期间无法读取或修改，重新启用即可无损恢复。',
+  'settings.features.noMasterKeyHint':
+    '未配置主密钥 KIOKU_MASTER_KEY，启用后仍需配置主密钥方可执行凭据加密。',
+  'settings.features.enabledToast': '已启用托管凭据',
+  'settings.features.disabledToast': '已停用托管凭据',
+  'settings.features.saveFailed': '保存系统功能设置失败',
 
   'settings.about.title': '关于',
   'settings.about.subtitle': '查看服务版本、运行环境、数据规模与开源信息。',

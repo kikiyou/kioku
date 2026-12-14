@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CREDENTIALS_DISABLED_CODE,
+  DEFAULT_INSTANCE_FEATURES,
   FAST_SLOT_MODES,
+  FeaturesSettingsResponse,
+  InstanceFeatures,
   MODEL_SLOTS,
   ModelBindingsConfig,
   ModelProviderInput,
   ModelsSettingsResponse,
   TestModelRequest,
+  UpdateFeaturesRequest,
   UpdateModelsSettingsRequest,
 } from '../settings'
+import { MeResponse, WhoAmIResponse } from '../auth'
+import { SetupRequest } from '../setup'
 
 describe('模型库与功能选用契约', () => {
   it('校验渠道与内嵌模型结构、唯一标识与地址规范化', () => {
@@ -116,5 +123,56 @@ describe('模型库与功能选用契约', () => {
         useSavedKey: true,
       }).success,
     ).toBe(false)
+  })
+
+  it('校验系统功能开关契约及 Me / WhoAmI / Setup 兼容默认值', () => {
+    expect(CREDENTIALS_DISABLED_CODE).toBe('credentials_disabled')
+    expect(DEFAULT_INSTANCE_FEATURES).toEqual({ credentials: true })
+    expect(InstanceFeatures.parse({ credentials: false })).toEqual({ credentials: false })
+    expect(
+      FeaturesSettingsResponse.parse({
+        features: { credentials: false },
+        storedCredentialCount: 3,
+      }),
+    ).toEqual({ features: { credentials: false }, storedCredentialCount: 3 })
+    expect(UpdateFeaturesRequest.parse({ credentials: false })).toEqual({ credentials: false })
+    expect(UpdateFeaturesRequest.parse({})).toEqual({})
+
+    const me = MeResponse.parse({
+      id: '11111111-1111-4111-8111-111111111111',
+      username: 'owner',
+      displayName: 'Owner',
+      hasMasterKey: true,
+      hasEmbeddingModel: false,
+      hasChatModel: false,
+      version: '1.4.0',
+    })
+    expect(me.features).toEqual({ credentials: true })
+
+    const who = WhoAmIResponse.parse({
+      accountName: 'Owner',
+      key: {
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Claude Code',
+        prefix: 'kioku_123456',
+        runtimeFamily: 'claudecode',
+        envs: [],
+        allowedRealms: null,
+        canWrite: true,
+        canResolveCredentials: false,
+      },
+      client: { slug: 'claudecode', name: 'Claude Code', runtimeFamily: 'claudecode' },
+      features: { credentials: false },
+    })
+    expect(who.features).toEqual({ credentials: false })
+
+    const setup = SetupRequest.parse({
+      setupCode: 'SETUP-CODE-0001',
+      username: 'owner',
+      displayName: 'Owner',
+      password: 'correct horse battery',
+      features: { credentials: false },
+    })
+    expect(setup.features).toEqual({ credentials: false })
   })
 })

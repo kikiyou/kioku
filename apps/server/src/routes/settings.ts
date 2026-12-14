@@ -2,15 +2,18 @@ import { createRoute } from '@hono/zod-openapi'
 import {
   CancelTaskResponse,
   ErrorResponse,
+  FeaturesSettingsResponse,
   LocaleSettingsResponse,
   ModelsSettingsResponse,
   RebuildEmbeddingsResponse,
   TestModelRequest,
   TestModelResponse,
+  UpdateFeaturesRequest,
   UpdateLocaleSettingsRequest,
   UpdateModelsSettingsRequest,
   type Locale,
 } from '@kioku/contracts'
+import { sql } from 'drizzle-orm'
 
 import { consoleAuditActor } from '../audit/context'
 import { AuditService } from '../audit/service'
@@ -36,6 +39,11 @@ import {
   updateDreamConfig,
   type StoredModelCatalog,
 } from '../models/store'
+import {
+  countStoredCredentials,
+  loadInstanceFeatures,
+  saveInstanceFeatures,
+} from '../system/features'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -110,6 +118,23 @@ const putLocaleRoute = createRoute({
   summary: '更新实例默认语言设置',
   request: { body: jsonBody(UpdateLocaleSettingsRequest) },
   responses: { 200: jsonResponse('更新后的实例默认语言', LocaleSettingsResponse), ...errors },
+})
+
+const getFeaturesRoute = createRoute({
+  method: 'get',
+  path: '/console/settings/features',
+  tags: ['settings'],
+  summary: '读取系统功能开关状态及休眠凭据统计',
+  responses: { 200: jsonResponse('系统功能设置', FeaturesSettingsResponse), ...errors },
+})
+
+const putFeaturesRoute = createRoute({
+  method: 'put',
+  path: '/console/settings/features',
+  tags: ['settings'],
+  summary: '更新系统功能开关状态',
+  request: { body: jsonBody(UpdateFeaturesRequest) },
+  responses: { 200: jsonResponse('更新后的系统功能设置', FeaturesSettingsResponse), ...errors },
 })
 
 async function buildModelsSettings(deps: Deps, locale?: Locale): Promise<ModelsSettingsResponse> {
@@ -359,5 +384,50 @@ export function settingsRoutes(deps: Deps) {
       const { locale } = c.req.valid('json')
       const saved = await saveInstanceLocale(deps.db, locale)
       return c.json({ locale: saved }, 200)
+    })
+    .openapi(getFeaturesRoute, async (c) => {
+      const [features, storedCredentialCount] = await Promise.all([
+        loadInstanceFeatures(deps.db),
+        countStoredCredentials(deps.db),
+      ])
+      return c.json({ features, storedCredentialCount }, 200)
+    })
+    .openapi(putFeaturesRoute, async (c) => {
+      const body = c.req.valid('json')
+      const actor = consoleAuditActor(c, trustedProxies)
+      const outcome = await deps.db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('kioku:settings:features'))`)
+        const prev = await loadInstanceFeatures(tx)
+        const next = {
+          credentials: body.credentials ?? prev.credentials,
+        }
+        const changedFeatures: string[] = []
+        if (prev.credentials !== next.credentials) changedFeatures.push('credentials')
+        let saved = prev
+        let emitAudit: (() => void) | null = null
+        if (changedFeatures.length > 0) {
+          saved = await saveInstanceFeatures(tx, next)
+          emitAudit = await audit.recordInTx(tx, {
+            ...actor,
+            category: 'config',
+            action: 'settings.features_update',
+            outcome: 'ok',
+            targetType: 'settings',
+            targetId: 'features',
+            meta: {
+              changedFeatures,
+              prevCredentials: prev.credentials,
+              nextCredentials: saved.credentials,
+            },
+          })
+        }
+        const storedCredentialCount = await countStoredCredentials(tx)
+        return { features: saved, storedCredentialCount, emitAudit }
+      })
+      outcome.emitAudit?.()
+      return c.json(
+        { features: outcome.features, storedCredentialCount: outcome.storedCredentialCount },
+        200,
+      )
     })
 }

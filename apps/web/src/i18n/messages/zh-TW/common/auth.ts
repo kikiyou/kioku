@@ -187,6 +187,14 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.passwordHelp': '至少 10 個字元',
   'auth.setup.hideAdminPasswordAria': '隱藏管理員密碼',
   'auth.setup.showAdminPasswordAria': '顯示管理員密碼',
+  'auth.setup.featuresHeading': '系統功能',
+  'auth.setup.featuresHint': '之後可隨時在「設定 · 系統功能」調整',
+  'auth.setup.featureCredentialsTitle': '託管憑證',
+  'auth.setup.featureCredentialsDesc':
+    '集中加密存放帳號密碼與介面權杖，供命令列注入與用戶端按需使用。若已使用 Bitwarden、1Password 等外部憑證工具，可暫不啟用。',
+  'auth.setup.featureCredentialsAria': '託管憑證開關',
+  'auth.setup.featureOn': '啟用',
+  'auth.setup.featureOff': '暫不啟用',
   'auth.setup.createAndLogin': '建立並登入',
 
   'auth.onboarding.intro':
@@ -197,6 +205,8 @@ export const zhTWCommonAuthMessages = {
   'auth.onboarding.savedWithAutoOrganize': '模型設定已儲存，已自動開啟增量整理',
   'auth.onboarding.skipImpactNotice':
     '略過後常駐載入、全文檢索、手動讀寫與託管憑證仍可用；工作階段摘要不會記錄且無法追補，整理與語意檢索保持未啟用，補配嵌入模型後將自動為既有記憶建立索引。',
+  'auth.onboarding.skipImpactNoticeNoCreds':
+    '略過後常駐載入、全文檢索與手動讀寫仍可用；工作階段摘要不會記錄且無法追補，整理與語意檢索保持未啟用，補配嵌入模型後將自動為既有記憶建立索引。',
 
   'auth.authorize.title': '瀏覽器授權',
   'auth.authorize.codeIntro': '輸入命令列顯示的 8 位確認碼，以簽發對應的存取金鑰。',

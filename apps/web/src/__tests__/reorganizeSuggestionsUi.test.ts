@@ -99,6 +99,7 @@ function makeMe(hasChatModel: boolean): MeResponse {
     hasChatModel,
     hasEmbeddingModel: true,
     modelOnboardingPending: false,
+    features: { credentials: true },
     version: '0.7.0',
   }
 }

@@ -195,6 +195,14 @@ export const enCommonAuthMessages = {
   'auth.setup.passwordHelp': 'At least 10 characters',
   'auth.setup.hideAdminPasswordAria': 'Hide admin password',
   'auth.setup.showAdminPasswordAria': 'Show admin password',
+  'auth.setup.featuresHeading': 'System features',
+  'auth.setup.featuresHint': 'Change anytime in Settings · System Features',
+  'auth.setup.featureCredentialsTitle': 'Managed credentials',
+  'auth.setup.featureCredentialsDesc':
+    'Encrypt and store passwords and tokens for CLI injection and client access. Leave off if already using Bitwarden, 1Password, or another manager.',
+  'auth.setup.featureCredentialsAria': 'Managed credentials toggle',
+  'auth.setup.featureOn': 'Enabled',
+  'auth.setup.featureOff': 'Off for now',
   'auth.setup.createAndLogin': 'Create & sign in',
 
   'auth.onboarding.intro':
@@ -206,6 +214,8 @@ export const enCommonAuthMessages = {
     'Model configuration saved; incremental organize enabled automatically',
   'auth.onboarding.skipImpactNotice':
     'If skipped, startup loading, full-text search, manual editing, and managed credentials still work. Session summaries will not be recorded retroactively, and organization and semantic search stay off; adding an embedding model later automatically indexes existing memories.',
+  'auth.onboarding.skipImpactNoticeNoCreds':
+    'If skipped, startup loading, full-text search, and manual editing still work. Session summaries will not be recorded retroactively, and organization and semantic search stay off; adding an embedding model later automatically indexes existing memories.',
 
   'auth.authorize.title': 'Browser Authorization',
   'auth.authorize.codeIntro':

@@ -28,6 +28,7 @@ import {
 } from '../recall/boot'
 import { exactSearchEntries } from '../recall/exactSearch'
 import { recallEntries } from '../recall/recall'
+import { isCredentialsEnabled } from '../system/features'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -93,10 +94,13 @@ export function recallRoutes(deps: Deps) {
 
   app.openapi(lifecycleRoute, async (c) => {
     const event = c.req.valid('json')
-    const contentLocale =
+    const [contentLocale, credentialsEnabled] =
       event.event === 'session.start'
-        ? await loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale())
-        : undefined
+        ? await Promise.all([
+            loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale()),
+            isCredentialsEnabled(deps.db),
+          ])
+        : [undefined, true]
     return c.json(
       await handleLifecycleEvent(
         deps,
@@ -105,6 +109,7 @@ export function recallRoutes(deps: Deps) {
         localeOf(c),
         (obs) => annotateRequestLog(c, obs),
         contentLocale,
+        credentialsEnabled,
       ),
       200,
     )

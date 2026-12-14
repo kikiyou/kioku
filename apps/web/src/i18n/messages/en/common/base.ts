@@ -53,6 +53,7 @@ export const enCommonBaseMessages = {
   'route.organize': 'Organize',
   'route.credentials': 'Credentials',
   'route.settings.keys': 'Clients & Keys',
+  'route.settings.features': 'System Features',
   'route.settings.models': 'Models',
   'route.settings.routing': 'Model Routing',
   'route.settings.schedule': 'Schedule',
@@ -88,6 +89,8 @@ export const enCommonBaseMessages = {
   'layout.searchNoMatch': 'No matches',
 
   'search.settings.keys': 'Settings · Clients & Keys',
+  'search.settings.features': 'Settings · System Features',
+  'search.settings.featuresSuffix': 'Toggle built-in modules such as managed credentials',
   'search.settings.models': 'Settings · Models',
   'search.settings.modelsSuffix': 'Providers, chat & embedding models',
   'search.settings.routing': 'Settings · Model Routing',

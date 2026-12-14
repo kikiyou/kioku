@@ -44,6 +44,7 @@ import { requestIdOf, type ServerLogger } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { initModelOnboardingPending } from '../models/store'
+import { saveInstanceFeatures } from '../system/features'
 import { ActivationError, SetupBusyError } from '../setupErrors'
 
 const statusRoute = createRoute({
@@ -374,6 +375,9 @@ export function setupRoutes(deps: Deps) {
         .returning()
       if (body.locale) {
         await saveInstanceLocale(tx, body.locale)
+      }
+      if (body.features) {
+        await saveInstanceFeatures(tx, body.features)
       }
       await initModelOnboardingPending(tx)
       const { token: sessionToken, sessionId } = await createSession(tx, account!.id, {

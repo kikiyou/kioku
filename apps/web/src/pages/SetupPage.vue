@@ -50,6 +50,11 @@ const admin = reactive({
   displayName: '',
   password: '',
 })
+const credentialsChoice = ref<'on' | 'off'>('on')
+const FEATURE_CHOICES = computed(() => [
+  { value: 'on' as const, label: t('auth.setup.featureOn'), icon: icons.check },
+  { value: 'off' as const, label: t('auth.setup.featureOff'), icon: icons.cancel },
+])
 
 type Mode = 'fill' | 'provision'
 const mode = ref<Mode>('fill')
@@ -295,7 +300,11 @@ async function submitAdmin() {
   busy.value = 'admin'
   error.value = null
   try {
-    const me = await api.setup({ ...admin, locale: activeLocale.value })
+    const me = await api.setup({
+      ...admin,
+      locale: activeLocale.value,
+      features: { credentials: credentialsChoice.value === 'on' },
+    })
     writeStoredString(UI_STORAGE_KEYS.modelsNoticeDismissed, null)
     queryClient.clear()
     queryClient.setQueryData(ME_KEY, me)
@@ -692,6 +701,36 @@ async function submitAdmin() {
               :hide-label="t('auth.setup.hideAdminPasswordAria')"
             />
           </UFormField>
+
+          <section class="setup-features" :aria-label="t('auth.setup.featuresHeading')">
+            <div class="setup-features-head">
+              <span class="setup-features-title">
+                <UIcon :name="icons.features" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+                <span>{{ t('auth.setup.featuresHeading') }}</span>
+              </span>
+              <span class="setup-features-hint">{{ t('auth.setup.featuresHint') }}</span>
+            </div>
+            <div class="setup-feature-row">
+              <div class="setup-feature-top">
+                <span class="setup-feature-name">
+                  <UIcon
+                    :name="icons.credentials"
+                    class="k-icon-14 k-icon-muted"
+                    aria-hidden="true"
+                  />
+                  <span>{{ t('auth.setup.featureCredentialsTitle') }}</span>
+                </span>
+                <SegmentedChoice
+                  v-model="credentialsChoice"
+                  :items="FEATURE_CHOICES"
+                  :label="t('auth.setup.featureCredentialsAria')"
+                  compact
+                />
+              </div>
+              <p class="setup-feature-desc">{{ t('auth.setup.featureCredentialsDesc') }}</p>
+            </div>
+          </section>
+
           <p v-if="error" class="flex items-start gap-1.5 text-error" role="alert">
             <UIcon
               :name="icons.error"
@@ -746,6 +785,61 @@ async function submitAdmin() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.setup-features {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-rule);
+}
+.setup-features-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.setup-features-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+.setup-features-hint {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.setup-feature-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.setup-feature-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.setup-feature-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+.setup-feature-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
 }
 @media (max-width: 767.98px) {
   .fields {

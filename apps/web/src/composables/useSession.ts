@@ -1,5 +1,6 @@
 import type { Me } from '@kioku/contracts'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -24,4 +25,19 @@ export function loadMe(): Promise<Me | null> {
 export function useSession() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: fetchMe })
   return { me }
+}
+
+// 供任意组件安全读取托管凭据模块开关（独立 SSR 单测未挂载 VueQueryPlugin 时默认视为启用；明确退出登录态 me === null 时收敛为 false）
+export function useCredentialsEnabled() {
+  try {
+    useQueryClient()
+  } catch {
+    return computed(() => true)
+  }
+  const { me } = useSession()
+  return computed(() => {
+    const data = me.data.value
+    if (data === null) return false
+    return data?.features?.credentials ?? true
+  })
 }

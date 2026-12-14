@@ -1,3 +1,4 @@
+import { CREDENTIALS_DISABLED_CODE } from '@kioku/contracts'
 import { Hono } from 'hono'
 
 import { keyAuditActor } from '../audit/context'
@@ -11,6 +12,7 @@ import { recordMcpToolResult, requestIdOf } from '../http/logger'
 import { getEnvDefaultLocale, loadInstanceLocale, localeOf, t } from '../i18n'
 import { handleMcpRequest } from '../mcp/server'
 import type { EntryService } from '../memory/service'
+import { isCredentialsEnabled } from '../system/features'
 
 const MAX_INSPECT_BYTES = 64 * 1024
 const WRITE_ONLY_TOOLS = new Set(['kioku_create', 'kioku_update', 'kioku_delete'])
@@ -22,9 +24,19 @@ interface PreHandlerRpcError {
   code?: number
 }
 
-function isPermissionDeniedTool(key: KeyPrincipal, tool: string): boolean {
+const CREDENTIAL_TOOLS = new Set([
+  'kioku_list_credentials',
+  'kioku_save_credential',
+  'kioku_reveal_credential',
+])
+
+function isPermissionDeniedTool(
+  key: KeyPrincipal,
+  tool: string,
+  credentialsEnabled: boolean,
+): boolean {
   if (!key.canWrite && WRITE_ONLY_TOOLS.has(tool)) return true
-  const credTools = credentialToolset(key)
+  const credTools = credentialToolset(key, { credentialsEnabled })
   if (tool === 'kioku_list_credentials' && !credTools.list) return true
   if (tool === 'kioku_save_credential' && !credTools.save) return true
   if (tool === 'kioku_reveal_credential' && !credTools.reveal) return true
@@ -34,12 +46,13 @@ function isPermissionDeniedTool(key: KeyPrincipal, tool: string): boolean {
 function classifyPreHandlerError(
   key: KeyPrincipal,
   text: string,
+  credentialsEnabled: boolean,
   code?: number,
 ): PreHandlerRpcError | null {
   const notFoundMatch = /Tool\s+(kioku_[a-z_]+)\s+(?:not found|disabled)/i.exec(text)
   if (notFoundMatch?.[1]) {
     const tool = notFoundMatch[1]
-    const denied = isPermissionDeniedTool(key, tool)
+    const denied = isPermissionDeniedTool(key, tool, credentialsEnabled)
     return {
       tool,
       status: denied ? 403 : 400,
@@ -62,7 +75,11 @@ function classifyPreHandlerError(
   return null
 }
 
-function collectPreHandlerErrors(key: KeyPrincipal, payloads: unknown[]): PreHandlerRpcError[] {
+function collectPreHandlerErrors(
+  key: KeyPrincipal,
+  payloads: unknown[],
+  credentialsEnabled: boolean,
+): PreHandlerRpcError[] {
   const found: PreHandlerRpcError[] = []
   for (const payload of payloads) {
     const items = Array.isArray(payload) ? payload : [payload]
@@ -73,7 +90,7 @@ function collectPreHandlerErrors(key: KeyPrincipal, payloads: unknown[]): PreHan
         const errObj = rec.error as Record<string, unknown>
         const code = typeof errObj.code === 'number' ? errObj.code : undefined
         const msg = typeof errObj.message === 'string' ? errObj.message : ''
-        const classified = classifyPreHandlerError(key, msg, code)
+        const classified = classifyPreHandlerError(key, msg, credentialsEnabled, code)
         if (classified) found.push(classified)
         continue
       }
@@ -94,7 +111,7 @@ function collectPreHandlerErrors(key: KeyPrincipal, payloads: unknown[]): PreHan
               : ''
           const codeMatch = /-(\d{5})/.exec(firstText)
           const code = codeMatch ? -Number(codeMatch[1]) : undefined
-          const classified = classifyPreHandlerError(key, firstText, code)
+          const classified = classifyPreHandlerError(key, firstText, credentialsEnabled, code)
           if (classified) found.push(classified)
         }
       }
@@ -223,8 +240,11 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
   )
   app.all('/mcp', async (c) => {
     const key = c.get('key')
-    const expectedToolCalls = await countToolCallsInRequest(c.req.raw)
-    const contentLocale = await loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale())
+    const [expectedToolCalls, contentLocale, credentialsEnabled] = await Promise.all([
+      countToolCallsInRequest(c.req.raw),
+      loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale()),
+      isCredentialsEnabled(deps.db),
+    ])
     let reportedToolCalls = 0
     const response = await handleMcpRequest(
       deps,
@@ -235,6 +255,7 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       localeOf(c),
       {
         contentLocale,
+        credentialsEnabled,
         requestMeta: {
           clientIp: clientAddress(c, trustedProxies),
           reqId: requestIdOf(c),
@@ -267,9 +288,15 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
     // 仅当本次请求含 tools/call 且存在未进入 runTool 的调用（未注册工具或参数校验失败）时有界检查响应
     if (expectedToolCalls > reportedToolCalls && response.status === 200) {
       const payloads = await parseMcpResponsePayloads(response)
-      const errors = collectPreHandlerErrors(key, payloads)
+      const errors = collectPreHandlerErrors(key, payloads, credentialsEnabled)
       for (const err of errors) {
-        recordMcpToolResult(c, { tool: err.tool, isError: true, errorStatus: err.status })
+        const disabledByFeature = !credentialsEnabled && CREDENTIAL_TOOLS.has(err.tool)
+        recordMcpToolResult(c, {
+          tool: err.tool,
+          isError: true,
+          errorStatus: err.status,
+          ...(disabledByFeature ? { errorCode: CREDENTIALS_DISABLED_CODE } : {}),
+        })
         if (err.denied) {
           const ip = clientAddress(c, trustedProxies)
           const reqId = requestIdOf(c)
@@ -287,9 +314,10 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
               mcpTool: err.tool,
               status: err.status,
               ...(err.code !== undefined ? { rpcCode: err.code } : {}),
+              ...(disabledByFeature ? { errorCode: CREDENTIALS_DISABLED_CODE } : {}),
             },
           })
-          if (err.tool === 'kioku_reveal_credential') {
+          if (credentialsEnabled && err.tool === 'kioku_reveal_credential') {
             const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
             await audit.recordFailOpen(
               {

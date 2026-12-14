@@ -7,6 +7,7 @@ export const icons = {
   settings: 'i-lucide-settings',
   // 设置分组
   keys: 'i-lucide-key-round',
+  features: 'i-lucide-layout-grid',
   models: 'i-lucide-cpu',
   account: 'i-lucide-user',
   // 外壳与通用交互

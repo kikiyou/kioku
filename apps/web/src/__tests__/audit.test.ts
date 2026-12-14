@@ -153,7 +153,7 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     syncLocaleFromStorage()
   })
 
-  it('四档筛选映射、19 个动作标签与图标及结果徽标符合规范', () => {
+  it('四档筛选映射、20 个动作标签与图标及结果徽标符合规范', () => {
     setLocalePreference('zh-CN')
 
     expect(auditCategoryParam('all')).toBe(SYSTEM_AUDIT_CATEGORIES)
@@ -583,7 +583,38 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
       ),
     ).toBe('2 providers changed · Updated 2 provider keys · 2 feature bindings changed')
 
+    expect(
+      formatAuditSummary(
+        makeItem({
+          category: 'config',
+          action: 'settings.features_update',
+          targetType: 'settings',
+          targetId: 'features',
+          meta: {
+            changedFeatures: ['credentials'],
+            prevCredentials: true,
+            nextCredentials: false,
+          },
+        }),
+      ),
+    ).toBe('Disabled managed credentials')
+
     setLocalePreference('zh-CN')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          category: 'config',
+          action: 'settings.features_update',
+          targetType: 'settings',
+          targetId: 'features',
+          meta: {
+            changedFeatures: ['credentials'],
+            prevCredentials: false,
+            nextCredentials: true,
+          },
+        }),
+      ),
+    ).toBe('启用托管凭据')
     expect(
       formatAuditSummary(
         makeItem({

@@ -26,6 +26,7 @@ const skipping = ref(false)
 const navigating = ref(false)
 const skipError = ref<string | null>(null)
 const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
+const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
 
 watch(
   () => me.data.value,
@@ -107,7 +108,13 @@ async function skipLater() {
     </p>
 
     <NoteLine class="mt-4" tone="neutral" flush>
-      {{ t('auth.onboarding.skipImpactNotice') }}
+      {{
+        t(
+          credentialsEnabled
+            ? 'auth.onboarding.skipImpactNotice'
+            : 'auth.onboarding.skipImpactNoticeNoCreds',
+        )
+      }}
     </NoteLine>
   </EntryFrame>
 </template>

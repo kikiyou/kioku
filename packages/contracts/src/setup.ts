@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { DisplayName, Password, Username } from './auth'
 import { LocaleSchema } from './i18n'
+import { InstanceFeatures } from './settings'
 
 export const DATABASE_UNAVAILABLE_CODE = 'database_unavailable'
 export const SETUP_CODE_INVALID = 'setup_code_invalid'
@@ -166,6 +167,7 @@ export const SetupRequest = z.object({
   displayName: DisplayName,
   password: Password,
   locale: LocaleSchema.optional(),
+  features: InstanceFeatures.optional(),
 })
 export type SetupRequest = z.infer<typeof SetupRequest>
 

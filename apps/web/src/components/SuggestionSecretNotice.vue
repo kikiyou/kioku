@@ -2,6 +2,7 @@
 import type { DreamSecretWarning } from '@kioku/contracts'
 import { computed } from 'vue'
 
+import { useCredentialsEnabled } from '../composables/useSession'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { newCredentialRoute } from '../routes'
@@ -11,10 +12,21 @@ const props = defineProps<{
   warnings: readonly DreamSecretWarning[]
 }>()
 
+const credentialsEnabled = useCredentialsEnabled()
+
 const summaryText = computed(() =>
   props.warnings.length === 1
-    ? t('organize.card.secretWarningBannerOne')
-    : t('organize.card.secretWarningBanner', { count: props.warnings.length }),
+    ? t(
+        credentialsEnabled.value
+          ? 'organize.card.secretWarningBannerOne'
+          : 'organize.card.secretWarningBannerOneNoCreds',
+      )
+    : t(
+        credentialsEnabled.value
+          ? 'organize.card.secretWarningBanner'
+          : 'organize.card.secretWarningBannerNoCreds',
+        { count: props.warnings.length },
+      ),
 )
 </script>
 
@@ -30,7 +42,7 @@ const summaryText = computed(() =>
         </span>
       </span>
     </template>
-    <template #actions>
+    <template v-if="credentialsEnabled" #actions>
       <UButton
         size="xs"
         color="neutral"

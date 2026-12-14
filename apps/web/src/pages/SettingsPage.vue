@@ -9,15 +9,18 @@ import AboutSettings from '../components/AboutSettings.vue'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
 import AuditSettings from '../components/AuditSettings.vue'
 import DataTransferPanel from '../components/DataTransferPanel.vue'
+import FeaturesSettings from '../components/FeaturesSettings.vue'
 import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
+import { useCredentialsEnabled } from '../composables/useSession'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
 
 const route = useRoute()
+const credentialsEnabled = useCredentialsEnabled()
 
 const section = computed<SettingsSection>(() =>
   resolveSettingsSection(route.params.tab, route.params.sub, route.query.sub),
@@ -138,6 +141,15 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
           activeKeyCount.value !== null
             ? { text: String(activeKeyCount.value), tone: 'muted' }
             : null,
+      },
+      {
+        value: 'features',
+        label: t('settings.page.navFeatures'),
+        icon: icons.features,
+        meta: {
+          text: credentialsEnabled.value ? '1/1' : '0/1',
+          tone: credentialsEnabled.value ? 'ok' : 'muted',
+        },
       },
     ],
   },
@@ -380,6 +392,7 @@ onBeforeUnmount(() => {
         <!-- 右侧设置详情工作面 -->
         <div class="settings-content">
           <KeysSettings v-if="section === 'keys'" />
+          <FeaturesSettings v-else-if="section === 'features'" />
           <ModelSettings
             v-else-if="isModelSection(section)"
             v-model:dirty="modelsDirty"

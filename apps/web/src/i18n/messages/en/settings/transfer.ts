@@ -4,14 +4,18 @@ export const enSettingsTransferMessages = {
   'settings.transfer.title': 'Backup & Migration',
   'settings.transfer.status':
     'Export memories and managed credentials, or import from Kioku and Lore backups',
+  'settings.transfer.statusNoCreds': 'Export memory backups, or import from Kioku and Lore backups',
   'settings.transfer.reselectSource': 'Choose another source',
 
   'settings.transfer.exportSection': 'Export Backup',
   'settings.transfer.exportLead':
     'Exports all active memories, with optional passphrase-encrypted credentials.',
+  'settings.transfer.exportLeadNoCreds':
+    'Exports all active memories as a JSON backup or Markdown archive.',
   'settings.transfer.exportFormatAria': 'Export format',
   'settings.transfer.modeJsonTitle': 'JSON Backup',
   'settings.transfer.modeJsonDesc': 'Full memory structure and links, without credentials',
+  'settings.transfer.modeJsonDescNoCreds': 'Full memory structure and links for lossless restore',
   'settings.transfer.modeEncryptedTitle': 'Encrypted Backup (JSON)',
   'settings.transfer.modeEncryptedDesc': 'Includes credentials encrypted with a passphrase',
   'settings.transfer.modeMarkdownTitle': 'Markdown Archive',

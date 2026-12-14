@@ -9,6 +9,7 @@ import {
   loadModelOnboardingState,
 } from '../models/store'
 import { BUILD } from '../version'
+import { loadInstanceFeatures } from '../system/features'
 
 export interface MeAccount {
   id: string
@@ -21,10 +22,11 @@ export async function buildMe(
   account: MeAccount,
   options: { locale?: Locale | undefined } = {},
 ): Promise<MeResponse> {
-  const [catalog, onboarding, locale] = await Promise.all([
+  const [catalog, onboarding, locale, features] = await Promise.all([
     loadModelCatalog(deps.db),
     loadModelOnboardingState(deps.db),
     options.locale ? Promise.resolve(options.locale) : loadInstanceLocale(deps.db),
+    loadInstanceFeatures(deps.db),
   ])
   const flags = computeModelFlags(catalog)
   return {
@@ -35,6 +37,7 @@ export async function buildMe(
     hasEmbeddingModel: flags.hasEmbeddingModel,
     hasChatModel: flags.hasChatModel,
     modelOnboardingPending: isModelOnboardingPendingForCatalog(onboarding, catalog),
+    features,
     locale,
     version: BUILD.version,
     commit: BUILD.commit,

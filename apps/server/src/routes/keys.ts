@@ -4,6 +4,7 @@ import {
   ApiKeyListResponse,
   ApiKeyView,
   CreateApiKeyRequest,
+  CREDENTIALS_DISABLED_CODE,
   ErrorResponse,
   IssuedApiKeyResponse,
   RotateApiKeyRequest,
@@ -18,10 +19,13 @@ import { apiKeys } from '../db/schema'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
+import { MemoryError } from '../memory/errors'
+import { isCredentialsEnabled } from '../system/features'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
   401: jsonResponse('未登录', ErrorResponse),
+  403: jsonResponse('当前状态不允许该操作', ErrorResponse),
   404: jsonResponse('访问密钥不存在', ErrorResponse),
 }
 
@@ -114,6 +118,9 @@ export function keyRoutes(deps: Deps) {
       const actor = consoleAuditActor(c, trustedProxies)
       const generated = generateApiKey()
       const { inserted, emitAudit } = await deps.db.transaction(async (tx) => {
+        const credentialsEnabled = await isCredentialsEnabled(tx)
+        const canResolveCredentials = credentialsEnabled ? body.canResolveCredentials : false
+        const canRevealCredentials = credentialsEnabled ? body.canRevealCredentials : false
         const [row] = await tx
           .insert(apiKeys)
           .values({
@@ -125,8 +132,8 @@ export function keyRoutes(deps: Deps) {
             allowedRealms: body.allowedRealms,
             focusRealms: normalizeFocusRealms(body.focusRealms),
             canWrite: body.canWrite,
-            canResolveCredentials: body.canResolveCredentials,
-            canRevealCredentials: body.canRevealCredentials,
+            canResolveCredentials,
+            canRevealCredentials,
           })
           .returning()
         const emit = await audit.recordInTx(tx, {
@@ -163,6 +170,14 @@ export function keyRoutes(deps: Deps) {
           .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
           .for('update')
         if (!existing) return { kind: 'not_found' as const }
+        const credentialsEnabled = await isCredentialsEnabled(tx)
+        if (
+          !credentialsEnabled &&
+          ((body.canResolveCredentials === true && !existing.canResolveCredentials) ||
+            (body.canRevealCredentials === true && !existing.canRevealCredentials))
+        ) {
+          return { kind: 'credentials_disabled' as const }
+        }
         const nextCanResolve = body.canResolveCredentials ?? existing.canResolveCredentials
         // 关闭凭据注入权限时自动级联清空明文读取权限；单独请求开启明文读取但当前无注入权限时返回 400
         const nextCanReveal =
@@ -250,6 +265,13 @@ export function keyRoutes(deps: Deps) {
       })
       if (result.kind === 'not_found') {
         return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      }
+      if (result.kind === 'credentials_disabled') {
+        throw new MemoryError(
+          403,
+          t(localeOf(c), 'cred.featureDisabled'),
+          CREDENTIALS_DISABLED_CODE,
+        )
       }
       if (result.kind === 'invalid_reveal') {
         return c.json({ error: t(localeOf(c), 'auth.revealRequiresResolve') }, 400)

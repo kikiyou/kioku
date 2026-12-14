@@ -7,6 +7,7 @@ export const zhTWSettingsPageMessages = {
   'settings.page.groupModels': '模型與整理',
   'settings.page.groupAccount': '帳號與資料',
   'settings.page.navKeys': '終端機與金鑰',
+  'settings.page.navFeatures': '系統功能',
   'settings.page.navModels': '模型庫',
   'settings.page.navRouting': '功能選用',
   'settings.page.navSchedule': '定時計畫',
@@ -18,6 +19,27 @@ export const zhTWSettingsPageMessages = {
   'settings.page.navAria': '設定目錄',
   'settings.page.mobileNavAria': '設定子頁切換',
   'settings.page.errorCallsAria': '{count} 次失敗',
+
+  'settings.features.title': '系統功能',
+  'settings.features.statusSummary': '已啟用 {enabled}/{total} 項模組',
+  'settings.features.sectionModules': '可選模組',
+  'settings.features.modulesLead':
+    '按需啟用或停用內建模組；停用僅隱藏介面入口並暫停相關介面，不會刪除庫中既有資料。',
+  'settings.features.credentialsTitle': '託管憑證',
+  'settings.features.credentialsDesc':
+    '集中加密儲存帳號密碼與介面權杖，提供命令列注入、用戶端按需讀取以及存取金鑰憑證權限控制。',
+  'settings.features.credentialsToggleAria': '託管憑證開關',
+  'settings.features.optionEnabled': '啟用',
+  'settings.features.optionDisabled': '停用',
+  'settings.features.dormantNoteOne':
+    '庫中仍保留 1 條加密憑證處於休眠狀態；停用期間無法讀取或修改，重新啟用即可無損恢復。',
+  'settings.features.dormantNoteMany':
+    '庫中仍保留 {count} 條加密憑證處於休眠狀態；停用期間無法讀取或修改，重新啟用即可無損恢復。',
+  'settings.features.noMasterKeyHint':
+    '未設定主金鑰 KIOKU_MASTER_KEY，啟用後仍須設定主金鑰方可執行憑證加密。',
+  'settings.features.enabledToast': '已啟用託管憑證',
+  'settings.features.disabledToast': '已停用託管憑證',
+  'settings.features.saveFailed': '儲存系統功能設定失敗',
 
   'settings.about.title': '關於',
   'settings.about.subtitle': '檢視服務版本、執行環境、資料規模與開源資訊。',

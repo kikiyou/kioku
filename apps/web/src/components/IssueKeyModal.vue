@@ -17,6 +17,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
+import { useCredentialsEnabled } from '../composables/useSession'
 import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -47,6 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const copy = useCopy()
+const credentialsEnabled = useCredentialsEnabled()
 const slugBtnUi = { label: 'truncate' }
 
 const form = reactive({
@@ -84,11 +86,13 @@ const effectiveCanResolve = computed(
 )
 const effectiveCanReveal = computed(() => effectiveCanResolve.value && form.canRevealCredentials)
 
-// 仅在开启「允许凭据注入」且抽屉打开时共享凭据元数据缓存，计算一行统计
+// 仅在启用托管凭据、开启「允许凭据注入」且抽屉打开时共享凭据元数据缓存，计算一行统计
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
-  enabled: computed(() => open.value && !issued.value && effectiveCanResolve.value),
+  enabled: computed(
+    () => credentialsEnabled.value && open.value && !issued.value && effectiveCanResolve.value,
+  ),
   staleTime: 60_000,
 })
 
@@ -168,7 +172,7 @@ watch(open, (visible) => {
     form.allowedRealms = []
     form.focusRealms = []
     form.canWrite = true
-    form.canResolveCredentials = true
+    form.canResolveCredentials = credentialsEnabled.value
     form.canRevealCredentials = false
   }
 })
@@ -220,8 +224,9 @@ const isDirty = computed(() => {
     !sameList(nextAllowed, props.editing.allowedRealms) ||
     !sameList(nextFocus, origFocus) ||
     form.canWrite !== props.editing.canWrite ||
-    effectiveCanResolve.value !== props.editing.canResolveCredentials ||
-    effectiveCanReveal.value !== props.editing.canRevealCredentials ||
+    (credentialsEnabled.value &&
+      (effectiveCanResolve.value !== props.editing.canResolveCredentials ||
+        effectiveCanReveal.value !== props.editing.canRevealCredentials)) ||
     hasPendingCustomInput.value
   )
 })
@@ -235,8 +240,7 @@ const hasUnsavedChanges = computed(() => {
     form.realmMode !== 'all' ||
     form.focusRealms.length > 0 ||
     !form.canWrite ||
-    !effectiveCanResolve.value ||
-    effectiveCanReveal.value ||
+    (credentialsEnabled.value && (!effectiveCanResolve.value || effectiveCanReveal.value)) ||
     hasPendingCustomInput.value
   )
 })
@@ -417,8 +421,12 @@ async function submit() {
         allowedRealms,
         focusRealms,
         canWrite: form.canWrite,
-        canResolveCredentials: effectiveCanResolve.value,
-        canRevealCredentials: effectiveCanReveal.value,
+        ...(credentialsEnabled.value
+          ? {
+              canResolveCredentials: effectiveCanResolve.value,
+              canRevealCredentials: effectiveCanReveal.value,
+            }
+          : {}),
       })
       open.value = false
       emit('saved', updated)
@@ -430,8 +438,8 @@ async function submit() {
         allowedRealms,
         focusRealms,
         canWrite: form.canWrite,
-        canResolveCredentials: effectiveCanResolve.value,
-        canRevealCredentials: effectiveCanReveal.value,
+        canResolveCredentials: credentialsEnabled.value ? effectiveCanResolve.value : false,
+        canRevealCredentials: credentialsEnabled.value ? effectiveCanReveal.value : false,
       })
       issued.value = res
       emit('saved', res.item)
@@ -699,6 +707,7 @@ function closeOnce() {
             </div>
 
             <CredentialPermissionSwitches
+              v-if="credentialsEnabled"
               v-model:can-resolve="form.canResolveCredentials"
               v-model:can-reveal="form.canRevealCredentials"
               :realm-mode="form.realmMode"

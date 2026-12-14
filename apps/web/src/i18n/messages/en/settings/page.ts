@@ -7,6 +7,7 @@ export const enSettingsPageMessages = {
   'settings.page.groupModels': 'Models & Organize',
   'settings.page.groupAccount': 'Account & Data',
   'settings.page.navKeys': 'Clients & Keys',
+  'settings.page.navFeatures': 'System Features',
   'settings.page.navModels': 'Models',
   'settings.page.navRouting': 'Routing',
   'settings.page.navSchedule': 'Schedules',
@@ -18,6 +19,27 @@ export const enSettingsPageMessages = {
   'settings.page.navAria': 'Settings navigation',
   'settings.page.mobileNavAria': 'Settings sections',
   'settings.page.errorCallsAria': '{count} failed',
+
+  'settings.features.title': 'System Features',
+  'settings.features.statusSummary': '{enabled}/{total} modules enabled',
+  'settings.features.sectionModules': 'Optional modules',
+  'settings.features.modulesLead':
+    'Enable or disable built-in modules as needed. Disabling hides UI entries and blocks related endpoints without deleting stored data.',
+  'settings.features.credentialsTitle': 'Managed credentials',
+  'settings.features.credentialsDesc':
+    'Store encrypted passwords and tokens with CLI injection, client access, and credential permission controls for access keys.',
+  'settings.features.credentialsToggleAria': 'Managed credentials toggle',
+  'settings.features.optionEnabled': 'Enabled',
+  'settings.features.optionDisabled': 'Disabled',
+  'settings.features.dormantNoteOne':
+    '1 encrypted credential remains stored dormant. It cannot be read or modified while disabled and restores automatically when re-enabled.',
+  'settings.features.dormantNoteMany':
+    '{count} encrypted credentials remain stored dormant. They cannot be read or modified while disabled and restore automatically when re-enabled.',
+  'settings.features.noMasterKeyHint':
+    'Master key KIOKU_MASTER_KEY is not configured; credentials still require it for encryption when enabled.',
+  'settings.features.enabledToast': 'Managed credentials enabled',
+  'settings.features.disabledToast': 'Managed credentials disabled',
+  'settings.features.saveFailed': 'Failed to save system features',
 
   'settings.about.title': 'About',
   'settings.about.subtitle': 'Service version, runtime environment, data summary, and license.',

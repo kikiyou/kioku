@@ -48,8 +48,6 @@ export function applyBulkTransferSelection(
 <script setup lang="ts">
 import {
   effectiveBootMode,
-  TRANSFER_PASSPHRASE_MIN,
-  type ExportFormat,
   type ImportSource,
   type KiokuExportBundle,
   type LoreBackupUpload,
@@ -61,12 +59,10 @@ import { computed, ref, watch, type Ref } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
-import { saveFile } from '../download'
 import { t } from '../i18n'
 import type { zhCNSettingsTransferMessages } from '../i18n/messages/zh-CN/settings/transfer'
 import { icons } from '../icons'
 import { bootModeLabels, envDisplayName } from '../labels'
-import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { runtimeName } from '../runtimes'
 import { formatTime } from '../time'
 import {
@@ -78,6 +74,7 @@ import {
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import TransferCredentialPreviewList from './TransferCredentialPreviewList.vue'
+import TransferExportSection from './TransferExportSection.vue'
 import NoteLine from './ui/NoteLine.vue'
 import PasswordInput from './ui/PasswordInput.vue'
 import SectionHeading from './ui/SectionHeading.vue'
@@ -95,120 +92,7 @@ const queryClient = useQueryClient()
 const { me } = useSession()
 
 const hasMasterKey = computed(() => Boolean(me.data.value?.hasMasterKey))
-
-// ---- 导出状态 ----
-
-type ExportMode = 'json' | 'encrypted' | 'markdown'
-
-const exportMode = ref<ExportMode>('json')
-const exportPassphrase = ref('')
-const exportPassphraseConfirm = ref('')
-const exportPassphraseConfirmBlurred = ref(false)
-const showExportPassphrase = ref(false)
-const showExportPassphraseConfirm = ref(false)
-const exporting = ref<ExportMode | null>(null)
-const exportError = ref<string | null>(null)
-
-watch(hasMasterKey, (ok) => {
-  if (!ok && exportMode.value === 'encrypted') exportMode.value = 'json'
-})
-watch(exportMode, () => {
-  exportError.value = null
-  showExportPassphrase.value = showExportPassphraseConfirm.value = false
-  exportPassphraseConfirmBlurred.value = false
-})
-watch(exportPassphraseConfirm, (val) => {
-  if (!val) exportPassphraseConfirmBlurred.value = false
-})
-
-const includeExportCreds = computed(() => exportMode.value === 'encrypted')
-const exportPassphraseHelp = computed(() => {
-  const remaining = remainingMinLength(exportPassphrase.value, TRANSFER_PASSPHRASE_MIN)
-  return remaining > 0
-    ? tt('exportPassphraseRemaining', { min: TRANSFER_PASSPHRASE_MIN, count: remaining })
-    : tt('exportPassphraseHelp', { min: TRANSFER_PASSPHRASE_MIN })
-})
-const exportPassphraseMismatch = computed(
-  () =>
-    includeExportCreds.value &&
-    shouldShowConfirmMismatch(
-      exportPassphrase.value,
-      exportPassphraseConfirm.value,
-      exportPassphraseConfirmBlurred.value,
-    ),
-)
-const exportPassphraseIssue = computed(() => {
-  if (!includeExportCreds.value) return null
-  if (exportPassphrase.value.length < TRANSFER_PASSPHRASE_MIN) {
-    return tt('passphraseTooShort', { min: TRANSFER_PASSPHRASE_MIN })
-  }
-  return exportPassphrase.value !== exportPassphraseConfirm.value ? tt('passphraseMismatch') : null
-})
-
-const exportModeCards = computed(() => {
-  const m = (v: ExportMode, tk: TransferKey, dk: TransferKey, icon: string, disabled = false) => ({
-    value: v,
-    title: tt(tk),
-    desc: tt(dk),
-    icon,
-    disabled,
-  })
-  return [
-    m('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
-    m('encrypted', 'modeEncryptedTitle', 'modeEncryptedDesc', icons.fileLock, !hasMasterKey.value),
-    m('markdown', 'modeMarkdownTitle', 'modeMarkdownDesc', icons.fileDown),
-  ]
-})
-
-const exportButtonLabel = computed(() =>
-  tt(
-    exportMode.value === 'encrypted'
-      ? 'exportEncryptedBtn'
-      : exportMode.value === 'markdown'
-        ? 'exportMarkdownBtn'
-        : 'exportJsonBtn',
-  ),
-)
-
-async function runExport() {
-  if (exporting.value) return
-  const mode = exportMode.value
-  const format: ExportFormat = mode === 'markdown' ? 'markdown' : 'json'
-  const withCreds = mode === 'encrypted'
-  if (withCreds && exportPassphraseIssue.value) {
-    exportError.value = exportPassphraseIssue.value
-    return
-  }
-  exporting.value = mode
-  exportError.value = null
-  try {
-    const { blob, filename } = await api.exportBundle({
-      format,
-      includeCredentials: withCreds,
-      ...(withCreds ? { passphrase: exportPassphrase.value } : {}),
-    })
-    const fallback =
-      format === 'markdown'
-        ? 'kioku-export.md'
-        : withCreds
-          ? 'kioku-backup.json'
-          : 'kioku-export.json'
-    saveFile(blob, filename ?? fallback)
-    if (withCreds) {
-      exportPassphrase.value = exportPassphraseConfirm.value = ''
-      showExportPassphrase.value = showExportPassphraseConfirm.value = false
-      exportPassphraseConfirmBlurred.value = false
-    }
-    toast.add({
-      title: withCreds ? tt('exportedEncryptedToast') : tt('exportedToast'),
-      color: 'success',
-    })
-  } catch (err) {
-    exportError.value = err instanceof ApiError ? err.message : tt('exportFailed')
-  } finally {
-    exporting.value = null
-  }
-}
+const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
 
 // ---- 两步导入状态 ----
 
@@ -281,6 +165,14 @@ watch([importTab, loreMode], () => {
   clearPreview()
 })
 
+watch(credentialsEnabled, (enabled) => {
+  if (!enabled) {
+    importIncludeCreds.value = false
+    importPassphrase.value = ''
+    showImportPassphrase.value = false
+  }
+})
+
 async function loadKiokuFile(file: File) {
   fileError.value = null
   clearPreview()
@@ -289,7 +181,8 @@ async function loadKiokuFile(file: File) {
     kiokuBundle.value = parsed.bundle
     kiokuFileName.value = file.name
     kiokuHasEncryptedCreds.value = parsed.hasEncryptedCredentials
-    importIncludeCreds.value = parsed.hasEncryptedCredentials && hasMasterKey.value
+    importIncludeCreds.value =
+      parsed.hasEncryptedCredentials && hasMasterKey.value && credentialsEnabled.value
     importPassphrase.value = ''
     showImportPassphrase.value = false
   } catch (err) {
@@ -359,7 +252,7 @@ const canPreview = computed(() => {
   if (previewBusy.value || applyBusy.value) return false
   if (importTab.value === 'kioku') {
     if (!kiokuBundle.value) return false
-    if (kiokuHasEncryptedCreds.value && importIncludeCreds.value) {
+    if (credentialsEnabled.value && kiokuHasEncryptedCreds.value && importIncludeCreds.value) {
       return hasMasterKey.value && importPassphrase.value.length > 0
     }
     return true
@@ -371,7 +264,8 @@ const canPreview = computed(() => {
 function buildImportSource(): ImportSource | null {
   if (importTab.value === 'kioku') {
     if (!kiokuBundle.value) return null
-    const wantCreds = kiokuHasEncryptedCreds.value && importIncludeCreds.value
+    const wantCreds =
+      credentialsEnabled.value && kiokuHasEncryptedCreds.value && importIncludeCreds.value
     return {
       kind: 'kioku',
       bundle: kiokuBundle.value,
@@ -520,7 +414,9 @@ async function runApply() {
     toast.add({ title: parts.join(tt('listSeparator')), color: 'success' })
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['credentials'] }),
+      ...(credentialsEnabled.value
+        ? [queryClient.invalidateQueries({ queryKey: ['credentials'] })]
+        : []),
     ])
     // 清理口令、令牌与已上传文件缓冲
     importPassphrase.value = ''
@@ -637,7 +533,7 @@ const previewSummaryStats = computed(() => {
 <template>
   <SettingsPaneShell :title="tt('title')" stack-class="gap-7">
     <template #status>
-      <span>{{ tt('status') }}</span>
+      <span>{{ tt(credentialsEnabled ? 'status' : 'statusNoCreds') }}</span>
     </template>
 
     <template v-if="preview" #actions>
@@ -654,79 +550,10 @@ const previewSummaryStats = computed(() => {
       </UButton>
     </template>
 
-    <!-- 导出数据（无嵌套外框，纯纸面流） -->
-    <section class="k-section">
-      <SectionHeading :title="tt('exportSection')" :icon="icons.fileDown" :level="2" />
-      <p class="section-lead">{{ tt('exportLead') }}</p>
-
-      <div class="export-mode-grid" role="radiogroup" :aria-label="tt('exportFormatAria')">
-        <button
-          v-for="card in exportModeCards"
-          :key="card.value"
-          type="button"
-          role="radio"
-          class="k-mode-card mode-option"
-          :class="{ 'is-active': exportMode === card.value }"
-          :disabled="card.disabled || exporting !== null"
-          :aria-checked="exportMode === card.value"
-          @click="exportMode = card.value"
-        >
-          <span class="mode-option-title">
-            <UIcon :name="card.icon" class="k-icon-14" aria-hidden="true" />
-            <span>{{ card.title }}</span>
-          </span>
-          <span class="mode-option-desc">{{ card.desc }}</span>
-        </button>
-      </div>
-
-      <p v-if="!hasMasterKey" class="text-xs text-muted">
-        {{ tt('noMasterKeyExport') }}
-      </p>
-
-      <template v-if="includeExportCreds">
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField :label="tt('exportPassphraseLabel')" :help="exportPassphraseHelp">
-            <PasswordInput
-              v-model="exportPassphrase"
-              v-model:visible="showExportPassphrase"
-              :placeholder="tt('exportPassphrasePlaceholder')"
-              autocomplete="new-password"
-              :show-label="tt('showExportPassphrase')"
-              :hide-label="tt('hideExportPassphrase')"
-            />
-          </UFormField>
-          <UFormField
-            :label="tt('confirmPassphraseLabel')"
-            :error="exportPassphraseMismatch ? tt('passphraseMismatch') : undefined"
-          >
-            <PasswordInput
-              v-model="exportPassphraseConfirm"
-              v-model:visible="showExportPassphraseConfirm"
-              :placeholder="tt('confirmPassphrasePlaceholder')"
-              autocomplete="new-password"
-              :show-label="tt('showConfirmPassphrase')"
-              :hide-label="tt('hideConfirmPassphrase')"
-              @blur="exportPassphraseConfirmBlurred = true"
-            />
-          </UFormField>
-        </div>
-        <NoteLine tone="warning" flush>{{ tt('passphraseNotStoredNote') }}</NoteLine>
-      </template>
-
-      <p v-if="exportError" class="text-sm text-error" role="alert">{{ exportError }}</p>
-
-      <div>
-        <UButton
-          size="sm"
-          :icon="includeExportCreds ? icons.fileLock : icons.download"
-          :loading="exporting !== null"
-          :disabled="exporting !== null || (includeExportCreds && exportPassphraseIssue !== null)"
-          @click="runExport"
-        >
-          {{ exportButtonLabel }}
-        </UButton>
-      </div>
-    </section>
+    <TransferExportSection
+      :has-master-key="hasMasterKey"
+      :credentials-enabled="credentialsEnabled"
+    />
 
     <!-- 导入数据（两步：选择来源 -> 预览与勾选确认） -->
     <section class="k-section">
@@ -774,7 +601,10 @@ const previewSummaryStats = computed(() => {
             <span v-if="kiokuBundle" class="file-drop-sub">{{ kiokuFileSub }}</span>
           </button>
 
-          <div v-if="kiokuHasEncryptedCreds" class="space-y-3 border-t border-default pt-3">
+          <div
+            v-if="credentialsEnabled && kiokuHasEncryptedCreds"
+            class="space-y-3 border-t border-default pt-3"
+          >
             <USwitch
               v-model="importIncludeCreds"
               :disabled="!hasMasterKey || previewBusy"
@@ -1086,30 +916,6 @@ const previewSummaryStats = computed(() => {
 </template>
 
 <style scoped>
-.export-mode-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.mode-option {
-  gap: 4px;
-  padding: 11px 12px;
-}
-.mode-option-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.mode-option-desc {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-muted);
-}
-.mode-option.is-active .mode-option-desc {
-  color: var(--ui-on-selected-muted);
-}
 .file-drop-btn {
   display: flex;
   flex-direction: column;
@@ -1208,10 +1014,5 @@ const previewSummaryStats = computed(() => {
   border-color: var(--ui-rule);
   background: var(--ui-selected);
   color: var(--ui-on-selected);
-}
-@media (max-width: 767.98px) {
-  .export-mode-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

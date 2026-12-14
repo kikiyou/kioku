@@ -41,6 +41,7 @@ const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const { me } = useSession()
+const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
 const slugBtnUi = { label: 'truncate' }
 
 watch(
@@ -101,7 +102,7 @@ const keysQuery = useQuery({
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
-  enabled: computed(() => step.value === 'review'),
+  enabled: computed(() => step.value === 'review' && credentialsEnabled.value),
   staleTime: 60_000,
 })
 
@@ -229,7 +230,7 @@ async function lookup() {
     customFocusRealm.value = ''
     customFocusRealmError.value = null
     canWrite.value = true
-    canResolveCredentials.value = true
+    canResolveCredentials.value = credentialsEnabled.value
     canRevealCredentials.value = false
     error.value = null
     step.value = 'review'
@@ -450,8 +451,8 @@ async function approve() {
       allowedRealms: effectiveAllowedRealms(),
       focusRealms: focusRealms.value.length ? normalizeSlugList(focusRealms.value) : null,
       canWrite: canWrite.value,
-      canResolveCredentials: effectiveCanResolve.value,
-      canRevealCredentials: effectiveCanReveal.value,
+      canResolveCredentials: credentialsEnabled.value ? effectiveCanResolve.value : false,
+      canRevealCredentials: credentialsEnabled.value ? effectiveCanReveal.value : false,
       items: rows.value.map((row) =>
         row.selected
           ? { runtimeFamily: row.runtimeFamily, keyName: row.keyName.trim() }
@@ -787,6 +788,7 @@ async function deny() {
               </p>
             </div>
             <CredentialPermissionSwitches
+              v-if="credentialsEnabled"
               v-model:can-resolve="canResolveCredentials"
               v-model:can-reveal="canRevealCredentials"
               :realm-mode="realmMode"

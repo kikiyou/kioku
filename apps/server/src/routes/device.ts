@@ -37,6 +37,7 @@ import type { Deps } from '../http/env'
 import { annotateRequestLog, requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
+import { isCredentialsEnabled } from '../system/features'
 
 const MAX_PENDING = 500
 const MAX_PENDING_PER_CLIENT = 10
@@ -276,12 +277,15 @@ export function deviceRoutes(deps: Deps) {
       }
 
       // 已确认：在此事务内惰性签发 api_keys、删除授权申请并同步写入安全审计
+      const credentialsEnabled = await isCredentialsEnabled(tx)
       const selections = grant.selections ?? []
       const envs = grant.envs ?? []
       const allowedRealms = grant.allowedRealms ?? null
       const focusRealms = grant.focusRealms ?? null
       const canWrite = grant.canWrite ?? true
-      const canResolveCredentials = grant.canResolveCredentials ?? false
+      const canResolveCredentials = credentialsEnabled
+        ? (grant.canResolveCredentials ?? false)
+        : false
       const canRevealCredentials = canResolveCredentials
         ? (grant.canRevealCredentials ?? false)
         : false
@@ -504,6 +508,10 @@ export function deviceRoutes(deps: Deps) {
         return { status: 400 as const, error: t(locale, 'device.atLeastOnePlatform') }
       }
 
+      const credentialsEnabled = await isCredentialsEnabled(tx)
+      const effectiveResolve = credentialsEnabled ? body.canResolveCredentials : false
+      const effectiveReveal = credentialsEnabled ? body.canRevealCredentials : false
+
       await tx
         .update(deviceGrants)
         .set({
@@ -513,8 +521,8 @@ export function deviceRoutes(deps: Deps) {
           allowedRealms: body.allowedRealms,
           focusRealms: body.focusRealms?.length ? body.focusRealms : null,
           canWrite: body.canWrite,
-          canResolveCredentials: body.canResolveCredentials,
-          canRevealCredentials: body.canRevealCredentials,
+          canResolveCredentials: effectiveResolve,
+          canRevealCredentials: effectiveReveal,
           approvedAt: sql`now()`,
           expiresAt: sql`now() + make_interval(secs => ${DEVICE_TAKE_WINDOW_SECONDS})`,
         })
@@ -534,8 +542,8 @@ export function deviceRoutes(deps: Deps) {
           keyNames: approvedItems.map((item) => item.keyName),
           allowedRealms: body.allowedRealms,
           canWrite: body.canWrite,
-          canResolveCredentials: body.canResolveCredentials,
-          canRevealCredentials: body.canRevealCredentials,
+          canResolveCredentials: effectiveResolve,
+          canRevealCredentials: effectiveReveal,
         },
       })
 

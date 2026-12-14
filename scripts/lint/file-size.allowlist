@@ -17,8 +17,8 @@ file 1385 apps/server/src/models/store.ts
 file 1266 apps/server/src/routes/modelUsage.ts
 file 1256 apps/server/src/extraction/dreamPrompt.ts
 file 1237 apps/web/src/components/SingleTidyDrawer.vue
-file 1217 apps/web/src/components/DataTransferPanel.vue
 file 1143 apps/server/src/extraction/dream.ts
+file 1018 apps/web/src/components/DataTransferPanel.vue
 
 # Vue 组件 <style> > 250 行
 vue-style 839 apps/web/src/components/ModelUsageSettings.vue

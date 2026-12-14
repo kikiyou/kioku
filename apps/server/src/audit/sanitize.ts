@@ -108,6 +108,7 @@ const AUDIT_META_ALLOWLIST: Record<AuditAction, readonly string[]> = {
     'apiKeyRotatedCount',
     'changedSlots',
   ],
+  'settings.features_update': ['changedFeatures', 'prevCredentials', 'nextCredentials'],
 }
 
 const ALLOWED_ISSUED_KEY_FIELDS = new Set(['id', 'prefix', 'name', 'runtimeFamily'])

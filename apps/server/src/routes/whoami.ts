@@ -9,6 +9,7 @@ import { accounts, dreamSuggestions, entries } from '../db/schema'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { jsonResponse, router } from '../http/openapi'
 import { loadInstanceLocale } from '../i18n'
+import { loadInstanceFeatures } from '../system/features'
 
 const route = createRoute({
   method: 'get',
@@ -58,11 +59,14 @@ export function whoamiRoutes(deps: Deps) {
   app.use('/whoami', requireKey(deps))
   return app.openapi(route, async (c) => {
     const key = c.get('key')
-    const [[owner], locale, pendingDreamCount] = await Promise.all([
+    const [[owner], locale, pendingDreamCount, features] = await Promise.all([
       deps.db.select({ displayName: accounts.displayName }).from(accounts).limit(1),
       loadInstanceLocale(deps.db),
       countPendingDreams(deps.db, key),
+      loadInstanceFeatures(deps.db),
     ])
+    const effectiveCanResolve = features.credentials && key.canResolveCredentials
+    const effectiveCanReveal = effectiveCanResolve && key.canRevealCredentials
     return c.json(
       {
         accountName: owner?.displayName ?? 'Owner',
@@ -75,8 +79,8 @@ export function whoamiRoutes(deps: Deps) {
           allowedRealms: key.allowedRealms ? [...key.allowedRealms] : null,
           focusRealms: key.focusRealms ? [...key.focusRealms] : null,
           canWrite: key.canWrite,
-          canResolveCredentials: key.canResolveCredentials,
-          canRevealCredentials: key.canRevealCredentials,
+          canResolveCredentials: effectiveCanResolve,
+          canRevealCredentials: effectiveCanReveal,
         },
         client: {
           slug: key.runtimeFamily,
@@ -84,6 +88,7 @@ export function whoamiRoutes(deps: Deps) {
           runtimeFamily: key.runtimeFamily,
         },
         locale,
+        features,
         pendingDreamCount,
         primaryCircle: {
           slug: 'default',

@@ -48,6 +48,7 @@ export const zhCNSettingsAuditMessages = {
   'settings.audit.action.transfer.import': '导入数据',
   'settings.audit.action.entry.delete_permanent': '彻底删除记忆',
   'settings.audit.action.settings.models_update': '更新模型配置',
+  'settings.audit.action.settings.features_update': '更新系统功能',
 
   'settings.audit.meta.field': '字段：{field}',
   'settings.audit.meta.fields': '字段：{fields}',
@@ -89,4 +90,6 @@ export const zhCNSettingsAuditMessages = {
   'settings.audit.meta.modelsProvidersChanged': '变动 {count} 个渠道',
   'settings.audit.meta.modelsSlotsChangedOne': '调整 1 项功能选用',
   'settings.audit.meta.modelsSlotsChanged': '调整 {count} 项功能选用',
+  'settings.audit.meta.featuresCredentialsEnabled': '启用托管凭据',
+  'settings.audit.meta.featuresCredentialsDisabled': '停用托管凭据',
 } as const

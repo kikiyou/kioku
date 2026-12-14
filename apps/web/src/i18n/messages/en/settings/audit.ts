@@ -51,6 +51,7 @@ export const enSettingsAuditMessages = {
   'settings.audit.action.transfer.import': 'Imported data',
   'settings.audit.action.entry.delete_permanent': 'Permanently deleted memory',
   'settings.audit.action.settings.models_update': 'Updated model settings',
+  'settings.audit.action.settings.features_update': 'Updated system features',
 
   'settings.audit.meta.field': 'Field: {field}',
   'settings.audit.meta.fields': 'Fields: {fields}',
@@ -92,4 +93,6 @@ export const enSettingsAuditMessages = {
   'settings.audit.meta.modelsProvidersChanged': '{count} providers changed',
   'settings.audit.meta.modelsSlotsChangedOne': '1 feature binding changed',
   'settings.audit.meta.modelsSlotsChanged': '{count} feature bindings changed',
+  'settings.audit.meta.featuresCredentialsEnabled': 'Enabled managed credentials',
+  'settings.audit.meta.featuresCredentialsDisabled': 'Disabled managed credentials',
 } as const satisfies Record<keyof typeof zhCNSettingsAuditMessages, string>

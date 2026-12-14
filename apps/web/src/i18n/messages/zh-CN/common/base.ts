@@ -51,6 +51,7 @@ export const zhCNCommonBaseMessages = {
   'route.organize': '整理',
   'route.credentials': '凭据',
   'route.settings.keys': '终端与密钥',
+  'route.settings.features': '系统功能',
   'route.settings.models': '模型库',
   'route.settings.routing': '功能选用',
   'route.settings.schedule': '定时计划',
@@ -85,6 +86,8 @@ export const zhCNCommonBaseMessages = {
   'layout.searchNoMatch': '暂无匹配',
 
   'search.settings.keys': '设置 · 终端与密钥',
+  'search.settings.features': '设置 · 系统功能',
+  'search.settings.featuresSuffix': '托管凭据等内置模块开关',
   'search.settings.models': '设置 · 模型库',
   'search.settings.modelsSuffix': '渠道与对话、嵌入模型',
   'search.settings.routing': '设置 · 功能选用',

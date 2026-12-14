@@ -71,6 +71,7 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
     const labels = SETTINGS_SUBPAGES.map((item) => item.label)
     expect(labels).toEqual([
       '设置 · 终端与密钥',
+      '设置 · 系统功能',
       '设置 · 模型库',
       '设置 · 功能选用',
       '设置 · 定时计划',
@@ -82,6 +83,9 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
       '凭据 · 访问记录',
       '浏览器授权',
     ])
+
+    const featuresItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 系统功能')
+    expect(featuresItem?.to).toEqual({ name: 'settings', params: { tab: 'features' } })
 
     const auditItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 安全与变更记录')
     expect(auditItem?.to).toEqual({ name: 'settings', params: { tab: 'audit' } })
@@ -277,5 +281,29 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
     })
     expect(noHit[0]?.id).toBe('capture')
     expect(noHit[0]?.items?.[0]?.label).toBe('随手记：记录一条零命中备忘')
+
+    // 停用托管凭据时：隐藏「新建凭据」「凭据 · 访问记录」并过滤残留凭据命中
+    const disabledEmpty = buildConsoleSearchGroups({
+      query: '',
+      pages: navPages.filter((p) => p.label !== '凭据'),
+      entries: null,
+      matchedCredentials: matchCredentialsForSearch(sampleCreds, 'prod-db'),
+      failure: null,
+      credentialsEnabled: false,
+    })
+    expect(disabledEmpty[0]?.items?.map((i) => i.label)).toEqual(['随手记', '新建记忆'])
+    const disabledPageLabels = disabledEmpty[1]?.items?.map((i) => i.label) ?? []
+    expect(disabledPageLabels).not.toContain('凭据 · 访问记录')
+    expect(disabledPageLabels).toContain('设置 · 系统功能')
+
+    const disabledSearch = buildConsoleSearchGroups({
+      query: 'prod-db',
+      pages: navPages.filter((p) => p.label !== '凭据'),
+      entries: [],
+      matchedCredentials: matchCredentialsForSearch(sampleCreds, 'prod-db'),
+      failure: null,
+      credentialsEnabled: false,
+    })
+    expect(disabledSearch.some((g) => g.id === 'credentials')).toBe(false)
   })
 })

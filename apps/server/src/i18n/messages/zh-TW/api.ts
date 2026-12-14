@@ -146,6 +146,7 @@ export const zhTWApiMessages = {
   'cred.slugExistsRetry': '憑證識別碼 {slug} 已存在，請重試',
   'cred.keepAtLeastOneField': '憑證至少須保留一個非空欄位',
   'cred.notFound': '憑證不存在',
+  'cred.featureDisabled': '目前執行個體已停用託管憑證功能',
   'cred.noPermission': '此存取金鑰未開啟憑證權限',
   'cred.noResolvePermission': '此存取金鑰未開啟憑證注入權限',
   'cred.universalKeyCannotMutate': '僅通用存取金鑰不可建立或修改託管憑證',

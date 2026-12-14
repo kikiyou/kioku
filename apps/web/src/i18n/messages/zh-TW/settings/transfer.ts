@@ -3,13 +3,16 @@ import type { zhCNSettingsTransferMessages } from '../../zh-CN/settings/transfer
 export const zhTWSettingsTransferMessages = {
   'settings.transfer.title': '備份與遷移',
   'settings.transfer.status': '匯出記憶與託管憑證備份，或從 Kioku 與 Lore 備份匯入',
+  'settings.transfer.statusNoCreds': '匯出記憶備份，或從 Kioku 與 Lore 備份匯入',
   'settings.transfer.reselectSource': '重新選擇來源',
 
   'settings.transfer.exportSection': '匯出備份',
   'settings.transfer.exportLead': '匯出全部未刪除記憶，可選擇附帶口令加密的託管憑證。',
+  'settings.transfer.exportLeadNoCreds': '將全部未刪除記憶匯出為 JSON 備份或 Markdown 封存。',
   'settings.transfer.exportFormatAria': '匯出格式',
   'settings.transfer.modeJsonTitle': 'JSON 備份',
   'settings.transfer.modeJsonDesc': '完整記憶結構與雙向連結，不含託管憑證',
+  'settings.transfer.modeJsonDescNoCreds': '完整記憶結構與雙向連結，支援完整匯入還原',
   'settings.transfer.modeEncryptedTitle': '加密備份（JSON）',
   'settings.transfer.modeEncryptedDesc': '同時匯出託管憑證，須以口令解密匯入',
   'settings.transfer.modeMarkdownTitle': 'Markdown 封存',

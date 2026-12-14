@@ -899,32 +899,30 @@ const shortcutTitle = (action: string) =>
   t('memories.capture.shortcutTitle', { action, shortcut: submitShortcut.value })
 
 const uiCopy = computed(() => {
-  const refine = isRefineMode.value
-  const chat = hasChatModel.value
-  const intg = integrity.value
-  const inputAction = refine
-    ? t('memories.capture.submitRefine')
-    : chat
-      ? t('memories.capture.submitMatchLlm')
-      : t('memories.capture.submitMatchManual')
-  const mergeAction = refine ? t('memories.capture.applyRefine') : t('memories.capture.applyMerge')
+  const [refine, chat, intg] = [isRefineMode.value, hasChatModel.value, integrity.value]
   return {
-    title: refine ? t('memories.capture.titleRefine') : t('memories.capture.titleCapture'),
+    title: t(refine ? 'memories.capture.titleRefine' : 'memories.capture.titleCapture'),
     desc:
       refine && props.targetEntry
         ? t('memories.capture.descRefine', { title: props.targetEntry.title })
         : t('memories.capture.descCapture'),
-    inputLabel: refine
-      ? t('memories.capture.inputLabelRefine')
-      : t('memories.capture.inputLabelCapture'),
-    inputHelp: refine
-      ? t('memories.capture.inputHelpRefine')
-      : t('memories.capture.inputHelpCapture'),
-    inputPlaceholder: refine
-      ? t('memories.capture.inputPlaceholderRefine')
-      : t('memories.capture.inputPlaceholderCapture'),
-    inputAction,
-    mergeAction,
+    inputLabel: t(
+      refine ? 'memories.capture.inputLabelRefine' : 'memories.capture.inputLabelCapture',
+    ),
+    inputHelp: t(refine ? 'memories.capture.inputHelpRefine' : 'memories.capture.inputHelpCapture'),
+    inputPlaceholder: t(
+      refine
+        ? 'memories.capture.inputPlaceholderRefine'
+        : 'memories.capture.inputPlaceholderCapture',
+    ),
+    inputAction: t(
+      refine
+        ? 'memories.capture.submitRefine'
+        : chat
+          ? 'memories.capture.submitMatchLlm'
+          : 'memories.capture.submitMatchManual',
+    ),
+    mergeAction: t(refine ? 'memories.capture.applyRefine' : 'memories.capture.applyMerge'),
     guardLinks: intg
       ? t('memories.capture.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
       : '',
@@ -941,7 +939,9 @@ const uiCopy = computed(() => {
       t(
         chat
           ? 'memories.capture.plainConfirmLlmConsequence'
-          : 'memories.capture.plainConfirmSearchConsequence',
+          : (me.data.value?.features?.credentials ?? true)
+            ? 'memories.capture.plainConfirmSearchConsequence'
+            : 'memories.capture.plainConfirmSearchConsequenceNoCreds',
       ),
     ],
     discardTitle: t(
@@ -1413,7 +1413,7 @@ onBeforeUnmount(() => {
             {{ t('common.cancel') }}
           </UButton>
           <UButton
-            v-if="inputSecretMatches.length"
+            v-if="inputSecretMatches.length && (me.data.value?.features?.credentials ?? true)"
             size="sm"
             :icon="icons.credentials"
             :to="newCredentialRoute()"
@@ -1423,7 +1423,7 @@ onBeforeUnmount(() => {
             {{ t('ui.secretAlert.openCredentials') }}
           </UButton>
           <UButton
-            v-else
+            v-else-if="!inputSecretMatches.length"
             size="sm"
             :icon="isRefineMode ? icons.sparkles : hasChatModel ? icons.capture : icons.search"
             :disabled="!rawText.trim()"

@@ -160,6 +160,7 @@ export const enApiMessages = {
   'cred.slugExistsRetry': 'Credential identifier "{slug}" already exists; please retry',
   'cred.keepAtLeastOneField': 'A credential must retain at least one non-empty field',
   'cred.notFound': 'Credential not found',
+  'cred.featureDisabled': 'Managed credentials are disabled on this instance',
   'cred.noPermission': 'This access key does not have credential permission',
   'cred.noResolvePermission': 'This access key does not have credential injection permission',
   'cred.universalKeyCannotMutate':

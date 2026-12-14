@@ -110,6 +110,8 @@ export const zhCNMemoriesCaptureMessages = {
     '继续发送会将明文提交至已配置的对话模型接口，并可能随草稿写入记忆正文。',
   'memories.capture.plainConfirmSearchConsequence':
     '继续操作可能将明文随草稿写入记忆正文，建议先转存为托管凭据。',
+  'memories.capture.plainConfirmSearchConsequenceNoCreds':
+    '继续操作可能将明文随草稿写入记忆正文，建议先从输入中移除敏感内容。',
   'memories.capture.plainConfirmAction': '仍以明文继续',
   'memories.capture.discardTitleRefine': '放弃当前修订草稿？',
   'memories.capture.discardTitleCapture': '放弃当前随手记内容？',

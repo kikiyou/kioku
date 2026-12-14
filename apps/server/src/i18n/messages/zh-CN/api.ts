@@ -143,6 +143,7 @@ export const zhCNApiMessages = {
   'cred.slugExistsRetry': '凭据标识 {slug} 已存在，请重试',
   'cred.keepAtLeastOneField': '凭据至少保留一个非空字段',
   'cred.notFound': '凭据不存在',
+  'cred.featureDisabled': '当前实例已停用托管凭据功能',
   'cred.noPermission': '该访问密钥未开启凭据权限',
   'cred.noResolvePermission': '该访问密钥未开启凭据注入权限',
   'cred.universalKeyCannotMutate': '仅通用访问密钥不能创建或修改托管凭据',

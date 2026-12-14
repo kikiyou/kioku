@@ -74,6 +74,7 @@ export async function handleLifecycleEvent(
   locale: Locale = DEFAULT_LOCALE,
   onObserve?: (obs: LifecycleObserve) => void,
   contentLocale?: Locale,
+  credentialsEnabled = true,
 ): Promise<LifecycleEventResponse> {
   onObserve?.({ lifecycleEvent: event.event })
   if (event.event === 'session.start') {
@@ -82,6 +83,7 @@ export async function handleLifecycleEvent(
       canWrite: key.canWrite,
       canResolveCredentials: key.canResolveCredentials,
       canRevealCredentials: key.canRevealCredentials,
+      credentialsEnabled,
       runtimeFamily: key.runtimeFamily,
       contentLocale: contentLocale ?? locale,
     })

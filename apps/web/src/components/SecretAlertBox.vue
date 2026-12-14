@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { useCredentialsEnabled } from '../composables/useSession'
 import { localizeSecretMatchLabel, maskSecretSnippet } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -21,12 +22,24 @@ const props = withDefaults(
   },
 )
 
+const credentialsEnabled = useCredentialsEnabled()
+
 const headingText = computed(() => {
   if (props.title) return props.title
   if (props.tone === 'danger') {
-    return t('ui.secretAlert.dangerHeading', { count: props.matches.length })
+    return t(
+      credentialsEnabled.value
+        ? 'ui.secretAlert.dangerHeading'
+        : 'ui.secretAlert.dangerHeadingNoCreds',
+      { count: props.matches.length },
+    )
   }
-  return t('ui.secretAlert.warningHeading', { count: props.matches.length })
+  return t(
+    credentialsEnabled.value
+      ? 'ui.secretAlert.warningHeading'
+      : 'ui.secretAlert.warningHeadingNoCreds',
+    { count: props.matches.length },
+  )
 })
 </script>
 
@@ -45,7 +58,7 @@ const headingText = computed(() => {
         </slot>
       </p>
       <UButton
-        v-if="showCredentialsLink"
+        v-if="showCredentialsLink && credentialsEnabled"
         size="xs"
         color="neutral"
         variant="outline"

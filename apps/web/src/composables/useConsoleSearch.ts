@@ -39,6 +39,16 @@ export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
   },
   {
     get label() {
+      return t('search.settings.features')
+    },
+    get suffix() {
+      return t('search.settings.featuresSuffix')
+    },
+    icon: icons.features,
+    to: settingsRoute('features'),
+  },
+  {
+    get label() {
       return t('search.settings.models')
     },
     get suffix() {
@@ -223,8 +233,14 @@ export interface BuildConsoleSearchGroupsInput {
   entries: readonly EntryListItem[] | null
   matchedCredentials: readonly CredentialSearchMatch[]
   failure: string | null
+  credentialsEnabled?: boolean
   baseQuery?: LocationQuery
   onCapture?: (draft: string) => void
+}
+
+function isCredentialRouteItem(item: CommandPaletteItem): boolean {
+  const to = item.to
+  return typeof to === 'object' && to !== null && 'name' in to && to.name === 'credentials'
 }
 
 // 构建 ⌘K 分组：非空搜索存在命中时将命中结果置于快捷操作前，仅保留随手记沉底兜底
@@ -232,7 +248,11 @@ export function buildConsoleSearchGroups(
   input: BuildConsoleSearchGroupsInput,
 ): CommandPaletteGroup<CommandPaletteItem>[] {
   const query = input.query.trim()
-  const allPages = [...input.pages, ...SETTINGS_SUBPAGES]
+  const credsOn = input.credentialsEnabled ?? true
+  const subpages = credsOn
+    ? SETTINGS_SUBPAGES
+    : SETTINGS_SUBPAGES.filter((item) => !isCredentialRouteItem(item))
+  const allPages = [...input.pages, ...subpages]
   const captureAction: CommandPaletteItem = input.onCapture
     ? {
         label: query ? t('search.action.captureWithQuery', { query }) : t('search.action.capture'),
@@ -257,12 +277,16 @@ export function buildConsoleSearchGroups(
       icon: icons.add,
       to: createEntryRoute(input.baseQuery),
     },
-    {
-      label: t('search.action.newCredential'),
-      suffix: t('search.action.newCredentialSuffix'),
-      icon: icons.credentials,
-      to: newCredentialRoute(),
-    },
+    ...(credsOn
+      ? [
+          {
+            label: t('search.action.newCredential'),
+            suffix: t('search.action.newCredentialSuffix'),
+            icon: icons.credentials,
+            to: newCredentialRoute(),
+          },
+        ]
+      : []),
   ]
 
   const pagesGroup: CommandPaletteGroup<CommandPaletteItem> = {
@@ -284,8 +308,9 @@ export function buildConsoleSearchGroups(
   }
 
   const entryItems = input.entries ?? []
+  const credMatches = credsOn ? input.matchedCredentials : []
   const hasEntryHits = entryItems.length > 0
-  const hasCredHits = input.matchedCredentials.length > 0
+  const hasCredHits = credMatches.length > 0
   const hasPageHits = allPages.some((item) => itemMatchesQuery(item, query))
   const hasHits = hasEntryHits || hasCredHits || hasPageHits
 
@@ -310,7 +335,7 @@ export function buildConsoleSearchGroups(
       id: 'credentials',
       label: t('search.group.credentials'),
       ignoreFilter: true,
-      items: input.matchedCredentials.map((match) => ({
+      items: credMatches.map((match) => ({
         label: match.cred.label,
         suffix: credentialSearchSuffix(match),
         icon: icons.credentials,
@@ -375,11 +400,15 @@ export function useConsoleSearch(
   let timer: ReturnType<typeof setTimeout> | undefined
   let seq = 0
 
-  // 仅在已登录且输入关键词时按需复用凭据元数据缓存，绝不调用 reveal
+  const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
+
+  // 仅在启用托管凭据、已登录且输入关键词时按需复用凭据元数据缓存，绝不调用 reveal
   const credentialsQuery = useQuery({
     queryKey: ['credentials'] as const,
     queryFn: () => api.credentials(),
-    enabled: computed(() => Boolean(me.data.value) && term.value.trim().length > 0),
+    enabled: computed(
+      () => credentialsEnabled.value && Boolean(me.data.value) && term.value.trim().length > 0,
+    ),
     staleTime: 60_000,
   })
 
@@ -410,7 +439,9 @@ export function useConsoleSearch(
   onBeforeUnmount(() => clearTimeout(timer))
 
   const matchedCredentials = computed(() =>
-    matchCredentialsForSearch(credentialsQuery.data.value?.items ?? [], term.value),
+    credentialsEnabled.value
+      ? matchCredentialsForSearch(credentialsQuery.data.value?.items ?? [], term.value)
+      : [],
   )
 
   const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() =>
@@ -420,6 +451,7 @@ export function useConsoleSearch(
       entries: items.value,
       matchedCredentials: matchedCredentials.value,
       failure: failure.value,
+      credentialsEnabled: credentialsEnabled.value,
       baseQuery: route.name === 'memories' ? route.query : undefined,
       ...(options?.onCapture && route.name !== 'memories' ? { onCapture: options.onCapture } : {}),
     }),

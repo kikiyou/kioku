@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = [
   'transfer.import',
   'entry.delete_permanent',
   'settings.models_update',
+  'settings.features_update',
 ] as const
 export const AuditAction = z.enum(AUDIT_ACTIONS)
 export type AuditAction = z.infer<typeof AuditAction>

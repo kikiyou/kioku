@@ -15,6 +15,7 @@ import { retryTarget } from './unavailable'
 
 export const SETTINGS_SECTIONS = [
   'keys',
+  'features',
   'models',
   'routing',
   'schedule',
@@ -36,6 +37,7 @@ function normalizeRouteToken(raw: unknown): string | null {
 function mapSettingsToken(token: string | null): SettingsSection | null {
   if (!token) return null
   if (token === 'keys') return 'keys'
+  if (token === 'features') return 'features'
   if (token === 'models') return 'models'
   if (token === 'routing' || token === 'embed' || token === 'embedding' || token === 'chat') {
     return 'routing'
@@ -64,6 +66,7 @@ export function resolveSettingsSection(
 
 const SETTINGS_SECTION_TITLE_KEYS: Readonly<Record<SettingsSection, WebMessageKey>> = {
   keys: 'route.settings.keys',
+  features: 'route.settings.features',
   models: 'route.settings.models',
   routing: 'route.settings.routing',
   schedule: 'route.settings.schedule',

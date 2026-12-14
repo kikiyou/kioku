@@ -29,6 +29,7 @@ export interface GuidanceOptions {
   canResolveCredentials?: boolean | undefined
   canRevealCredentials?: boolean | undefined
   canWrite?: boolean | undefined
+  credentialsEnabled?: boolean | undefined
   runtimeFamily?: RuntimeFamily | undefined
   contentLocale?: Locale | undefined
 }
@@ -38,20 +39,27 @@ export function getGuidance(
   options: GuidanceOptions = {},
 ): string {
   const canWrite = options.canWrite ?? true
-  const tools = credentialToolset({
-    allowedRealms: options.allowedRealms !== undefined ? options.allowedRealms : null,
-    canWrite,
-    canResolveCredentials: options.canResolveCredentials ?? true,
-    canRevealCredentials: options.canRevealCredentials ?? false,
-  })
+  const tools = credentialToolset(
+    {
+      allowedRealms: options.allowedRealms !== undefined ? options.allowedRealms : null,
+      canWrite,
+      canResolveCredentials: options.canResolveCredentials ?? true,
+      canRevealCredentials: options.canRevealCredentials ?? false,
+    },
+    { credentialsEnabled: options.credentialsEnabled },
+  )
   const supportsCli = supportsKiokuRun(options.runtimeFamily)
   const contentLocale = options.contentLocale ?? locale
   const parts = [t(locale, 'agent.recall.guidanceBase')]
   if (canWrite) {
     parts.push(
-      t(locale, 'agent.recall.guidanceWrite', {
-        language: localeNameIn(locale, contentLocale),
-      }),
+      t(
+        locale,
+        tools.save ? 'agent.recall.guidanceWrite' : 'agent.recall.guidanceWriteMemoriesOnly',
+        {
+          language: localeNameIn(locale, contentLocale),
+        },
+      ),
     )
   } else {
     parts.push(t(locale, 'agent.recall.guidanceReadHistory'))

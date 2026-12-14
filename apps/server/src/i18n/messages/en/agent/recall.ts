@@ -14,6 +14,11 @@ export const enAgentRecallMessages = {
     '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) and record change history only in change_summary; use kioku_history for past versions.',
     '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
   ].join('\n'),
+  'agent.recall.guidanceWriteMemoriesOnly': [
+    '- Record with clear boundaries: save cross-session preferences, corrections, or pitfalls right away via kioku_create/kioku_update; write memories in {language}; keep current state only without transition phrasing (no "no longer / switched to"), and state host and preconditions for machine-specific setups instead of generalizing globally.',
+    '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) and record change history only in change_summary; use kioku_history for past versions.',
+    '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
+  ].join('\n'),
   'agent.recall.guidanceCredentials':
     '- Credentials: never write plaintext secrets in memories (record only service URL/host, port, role, and credential slug); save user-provided or deployed secrets via kioku_save_credential (ask at task end before saving incidental .env secrets) and find via kioku_list_credentials.',
   'agent.recall.guidanceCredentialsReadOnly':

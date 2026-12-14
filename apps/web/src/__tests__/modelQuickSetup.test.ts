@@ -167,6 +167,7 @@ const baseMe: Me = {
   hasEmbeddingModel: false,
   hasChatModel: false,
   modelOnboardingPending: true,
+  features: { credentials: true },
   version: '1.0.0',
 }
 

@@ -13,6 +13,10 @@ export const zhTWAgentRecallMessages = {
     '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create/kioku_update；寫入記憶與憑證用{language}；只維護現行狀態，禁過渡語；單機專屬設定寫適用機器與前提，避免泛化為全域規則。',
     '- 主對話糾偏與雙鏈：先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary、查 kioku_history；寫裸 [[m-xxxxxx]]（勿抄標題，語境用 |語境）。',
   ].join('\n'),
+  'agent.recall.guidanceWriteMemoriesOnly': [
+    '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create/kioku_update；寫入記憶用{language}；只維護現行狀態，禁過渡語；單機專屬設定寫適用機器與前提，避免泛化為全域規則。',
+    '- 主對話糾偏與雙鏈：先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary、查 kioku_history；寫裸 [[m-xxxxxx]]（勿抄標題，語境用 |語境）。',
+  ].join('\n'),
   'agent.recall.guidanceCredentials':
     '- 憑證：禁明文寫秘密（僅記位址/連接埠/角色）；存 kioku_save_credential（.env 先問），查 kioku_list_credentials。',
   'agent.recall.guidanceCredentialsReadOnly':

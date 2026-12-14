@@ -68,6 +68,10 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.secretWarningBannerOne': '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
   'organize.card.secretWarningBanner':
     '检测到 {count} 处疑似明文凭据，建议改存托管凭据并从正文移除。',
+  'organize.card.secretWarningBannerOneNoCreds':
+    '检测到 1 处疑似明文凭据，建议改存凭据管理工具并从正文移除。',
+  'organize.card.secretWarningBannerNoCreds':
+    '检测到 {count} 处疑似明文凭据，建议改存凭据管理工具并从正文移除。',
   'organize.card.newCredential': '新建凭据',
 
   'organize.card.integrityMissingLinks': '缺失双链 {links}',

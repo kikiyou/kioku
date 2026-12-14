@@ -241,4 +241,9 @@ export const enCredentialsMessages = {
   'credentials.error.copyFieldFailed': 'Failed to copy field value',
   'credentials.error.updateRealmsFailed': 'Failed to update allowed realms',
   'credentials.error.saveFailed': 'Failed to save credential. Please try again.',
+
+  'credentials.disabled.title': 'Managed credentials are disabled',
+  'credentials.disabled.desc':
+    'Managed credentials are currently disabled for this instance. Existing encrypted credentials remain stored and can be restored anytime from System Features.',
+  'credentials.disabled.openSettings': 'Open System Features',
 } as const satisfies Record<keyof typeof zhCNCredentialsMessages, string>

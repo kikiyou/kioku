@@ -2,6 +2,28 @@ import { z } from 'zod'
 
 import { LocaleSchema } from './i18n'
 
+export const CREDENTIALS_DISABLED_CODE = 'credentials_disabled'
+
+export const InstanceFeatures = z.object({
+  credentials: z.boolean(),
+})
+export type InstanceFeatures = z.infer<typeof InstanceFeatures>
+
+export const DEFAULT_INSTANCE_FEATURES: Readonly<InstanceFeatures> = {
+  credentials: true,
+}
+
+export const FeaturesSettingsResponse = z.object({
+  features: InstanceFeatures,
+  storedCredentialCount: z.number().int().nonnegative(),
+})
+export type FeaturesSettingsResponse = z.infer<typeof FeaturesSettingsResponse>
+
+export const UpdateFeaturesRequest = z.object({
+  credentials: z.boolean().optional(),
+})
+export type UpdateFeaturesRequest = z.infer<typeof UpdateFeaturesRequest>
+
 export const LocaleSettingsResponse = z.object({
   locale: LocaleSchema,
 })

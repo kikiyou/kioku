@@ -1,13 +1,16 @@
 export const zhCNSettingsTransferMessages = {
   'settings.transfer.title': '备份与迁移',
   'settings.transfer.status': '导出记忆与托管凭据备份，或从 Kioku 与 Lore 备份导入',
+  'settings.transfer.statusNoCreds': '导出记忆备份，或从 Kioku 与 Lore 备份导入',
   'settings.transfer.reselectSource': '重新选择来源',
 
   'settings.transfer.exportSection': '导出备份',
   'settings.transfer.exportLead': '导出全部未删除记忆，可选附带口令加密的托管凭据。',
+  'settings.transfer.exportLeadNoCreds': '导出全部未删除记忆为 JSON 备份或 Markdown 归档。',
   'settings.transfer.exportFormatAria': '导出格式',
   'settings.transfer.modeJsonTitle': 'JSON 备份',
   'settings.transfer.modeJsonDesc': '完整记忆结构与双链，不含托管凭据',
+  'settings.transfer.modeJsonDescNoCreds': '完整记忆结构与双链，支持完整导入还原',
   'settings.transfer.modeEncryptedTitle': '加密备份（JSON）',
   'settings.transfer.modeEncryptedDesc': '同时导出托管凭据，需口令解密导入',
   'settings.transfer.modeMarkdownTitle': 'Markdown 归档',

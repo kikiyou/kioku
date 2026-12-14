@@ -50,6 +50,7 @@ export const zhTWSettingsAuditMessages = {
   'settings.audit.action.transfer.import': '匯入資料',
   'settings.audit.action.entry.delete_permanent': '徹底刪除記憶',
   'settings.audit.action.settings.models_update': '更新模型設定',
+  'settings.audit.action.settings.features_update': '更新系統功能',
 
   'settings.audit.meta.field': '欄位：{field}',
   'settings.audit.meta.fields': '欄位：{fields}',
@@ -91,4 +92,6 @@ export const zhTWSettingsAuditMessages = {
   'settings.audit.meta.modelsProvidersChanged': '變動 {count} 個通道',
   'settings.audit.meta.modelsSlotsChangedOne': '調整 1 項功能選用',
   'settings.audit.meta.modelsSlotsChanged': '調整 {count} 項功能選用',
+  'settings.audit.meta.featuresCredentialsEnabled': '啟用託管憑證',
+  'settings.audit.meta.featuresCredentialsDisabled': '停用託管憑證',
 } as const satisfies Record<keyof typeof zhCNSettingsAuditMessages, string>

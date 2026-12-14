@@ -228,4 +228,9 @@ export const zhCNCredentialsMessages = {
   'credentials.error.copyFieldFailed': '复制字段值失败',
   'credentials.error.updateRealmsFailed': '更新允许场域失败',
   'credentials.error.saveFailed': '保存凭据失败，请重试',
+
+  'credentials.disabled.title': '托管凭据已停用',
+  'credentials.disabled.desc':
+    '当前实例已停用托管凭据模块，库中既有加密凭据未被删除。如需继续使用，可在系统功能设置中重新启用。',
+  'credentials.disabled.openSettings': '前往系统功能',
 } as const

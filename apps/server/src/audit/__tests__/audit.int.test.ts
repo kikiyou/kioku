@@ -80,7 +80,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
     return { app, lines, events, logger }
   }
 
-  it('persists all 19 audit actions and leaks zero of 13 canary secrets across PG and stdout', async () => {
+  it('persists all 20 audit actions and leaks zero of 13 canary secrets across PG and stdout', async () => {
     const canarySetupCode = 'CANARY_SETUP_CODE_994_XYZZY'
     const setupHost = createFakeSetupHost(canarySetupCode)
     const { app, lines, events } = captureApp({ level: 'debug', setup: setupHost })
@@ -463,6 +463,19 @@ describeDb('security audit writers and zero-leakage integration', () => {
     })
     expect(modelsRes.status).toBe(200)
 
+    const featuresOffRes = await app.request('http://127.0.0.1/v1/console/settings/features', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ credentials: false }),
+    })
+    expect(featuresOffRes.status).toBe(200)
+    const featuresOnRes = await app.request('http://127.0.0.1/v1/console/settings/features', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ credentials: true }),
+    })
+    expect(featuresOnRes.status).toBe(200)
+
     // auth.logout（stdout-only，不入 PG）
     const logoutRes = await app.request('http://127.0.0.1/v1/auth/logout', {
       method: 'POST',
@@ -470,12 +483,25 @@ describeDb('security audit writers and zero-leakage integration', () => {
     })
     expect(logoutRes.status).toBe(204)
 
-    // 核对全部 19 个持久化动作均写入 audit_logs
+    // 核对全部 20 个持久化动作均写入 audit_logs
     const pgRows = await database.db.select().from(auditLogs).orderBy(desc(auditLogs.id))
     const persistedActions = new Set(pgRows.map((r) => r.action))
     for (const action of AUDIT_ACTIONS) {
       expect(persistedActions.has(action), `missing PG audit row for ${action}`).toBe(true)
     }
+
+    const featuresUpdateRow = pgRows.find(
+      (r) =>
+        r.action === 'settings.features_update' &&
+        (r.meta as { nextCredentials?: boolean } | null)?.nextCredentials === false,
+    )
+    expect(featuresUpdateRow?.targetType).toBe('settings')
+    expect(featuresUpdateRow?.targetId).toBe('features')
+    expect(featuresUpdateRow?.meta).toMatchObject({
+      changedFeatures: ['credentials'],
+      prevCredentials: true,
+      nextCredentials: false,
+    })
 
     // 核对 stdout-only 动作未落 PG
     expect(pgRows.some((r) => r.action === 'setup.complete')).toBe(false)

@@ -1,5 +1,6 @@
 import { createRoute } from '@hono/zod-openapi'
 import {
+  CREDENTIALS_DISABLED_CODE,
   ErrorResponse,
   ExportDataRequest,
   ImportApplyRequest,
@@ -17,6 +18,8 @@ import type { AppEnv, Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { extractBaseUrlHost } from '../http/redact'
 import { localeOf, t } from '../i18n'
+import { MemoryError } from '../memory/errors'
+import { isCredentialsEnabled } from '../system/features'
 import {
   applyTransferImport,
   exportTransferBundle,
@@ -26,6 +29,7 @@ import {
 const errors = {
   400: jsonResponse('请求或导入文件内容不合法', ErrorResponse),
   401: jsonResponse('未登录', ErrorResponse),
+  403: jsonResponse('托管凭据功能已停用', ErrorResponse),
   413: jsonResponse('上传文件超过大小上限', ErrorResponse),
 }
 
@@ -54,6 +58,7 @@ const exportPostRoute = createRoute({
     200: { description: '导出的备份文件' },
     400: errors[400],
     401: errors[401],
+    403: errors[403],
   },
 })
 
@@ -83,6 +88,13 @@ export function transferRoutes(deps: Deps) {
   return router()
     .openapi(exportPostRoute, async (c) => {
       const body = c.req.valid('json')
+      if (body.includeCredentials && !(await isCredentialsEnabled(deps.db))) {
+        throw new MemoryError(
+          403,
+          t(localeOf(c), 'cred.featureDisabled'),
+          CREDENTIALS_DISABLED_CODE,
+        )
+      }
       const exported = await exportTransferBundle(deps.db, deps.masterKey, body, localeOf(c))
       await audit.recordFailOpen({
         ...consoleAuditActor(c, trustedProxies),
@@ -105,6 +117,17 @@ export function transferRoutes(deps: Deps) {
     })
     .openapi(previewRoute, async (c) => {
       const body = c.req.valid('json')
+      if (
+        body.source.kind === 'kioku' &&
+        body.source.includeCredentials &&
+        !(await isCredentialsEnabled(deps.db))
+      ) {
+        throw new MemoryError(
+          403,
+          t(localeOf(c), 'cred.featureDisabled'),
+          CREDENTIALS_DISABLED_CODE,
+        )
+      }
       const preview = await previewTransferImport(
         deps.db,
         deps.masterKey,
@@ -117,6 +140,17 @@ export function transferRoutes(deps: Deps) {
     })
     .openapi(applyRoute, async (c) => {
       const body = c.req.valid('json')
+      if (
+        body.source.kind === 'kioku' &&
+        body.source.includeCredentials &&
+        !(await isCredentialsEnabled(deps.db))
+      ) {
+        throw new MemoryError(
+          403,
+          t(localeOf(c), 'cred.featureDisabled'),
+          CREDENTIALS_DISABLED_CODE,
+        )
+      }
       const actor = consoleAuditActor(c, trustedProxies)
       const loreHost =
         body.source.kind === 'lore-url' ? extractBaseUrlHost(body.source.url) : undefined

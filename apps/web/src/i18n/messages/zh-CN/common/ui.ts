@@ -54,4 +54,8 @@ export const zhCNCommonUiMessages = {
   'ui.secretAlert.openCredentials': '前往凭据管理',
   'ui.secretAlert.dangerHeading': '检测到 {count} 处疑似明文凭据，建议先转存为托管凭据并从正文移除',
   'ui.secretAlert.warningHeading': '正文疑似包含 {count} 处明文凭据，建议改存托管凭据并从正文移除',
+  'ui.secretAlert.dangerHeadingNoCreds':
+    '检测到 {count} 处疑似明文凭据，建议改存凭据管理工具并从正文移除',
+  'ui.secretAlert.warningHeadingNoCreds':
+    '正文疑似包含 {count} 处明文凭据，建议改存凭据管理工具并从正文移除',
 } as const

@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { normalizeSlugList, SceneSlug, SceneSlugList } from './entries'
 import { LocaleSchema } from './i18n'
+import { DEFAULT_INSTANCE_FEATURES, InstanceFeatures } from './settings'
 
 export const DISPLAY_NAME_MAX = 64
 export const KEY_NAME_MAX = 64
@@ -79,6 +80,7 @@ export const MeResponse = z.object({
   hasEmbeddingModel: z.boolean(),
   hasChatModel: z.boolean(),
   modelOnboardingPending: z.boolean().default(false),
+  features: InstanceFeatures.default({ ...DEFAULT_INSTANCE_FEATURES }),
   locale: LocaleSchema.optional(),
   version: z.string(),
   commit: z.string().nullable().optional(),
@@ -231,6 +233,7 @@ export const WhoAmIResponse = z.object({
   key: WhoAmIKey,
   client: WhoAmIClient,
   locale: LocaleSchema.optional(),
+  features: InstanceFeatures.optional(),
   pendingDreamCount: z.number().int().nonnegative().optional(),
   primaryCircle: z
     .object({

@@ -7,6 +7,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useCopy } from '../composables/useCopy'
+import { useCredentialsEnabled } from '../composables/useSession'
 import { t } from '../i18n'
 import type { zhCNSettingsKeysMessages } from '../i18n/messages/zh-CN/settings/keys'
 import { icons } from '../icons'
@@ -25,12 +26,11 @@ import {
   type KeyFilterState,
   type KeyPermissionFilter,
 } from '../keyFilters'
-import { envDisplayName } from '../labels'
-import { formatRelative, formatTime } from '../time'
+import { formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
 import IssueKeyModal from './IssueKeyModal.vue'
+import KeysLedgerRow from './KeysLedgerRow.vue'
 import RuntimeIcon from './RuntimeIcon.vue'
-import RuntimeLabel from './RuntimeLabel.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -45,6 +45,7 @@ const tk = (key: KeysMsgKey, params?: Record<string, string | number>) =>
 const toast = useToast()
 const queryClient = useQueryClient()
 const copy = useCopy()
+const credentialsEnabled = useCredentialsEnabled()
 
 const breakableCodeParts = (val: string) => val.replace(/([^:/])\//g, '$1\0/').split('\0')
 const origin = computed(() => window.location.origin)
@@ -80,8 +81,6 @@ const revokedKeys = computed(() => (keysQuery.data.value?.items ?? []).filter((k
 const credentialKeyCount = computed(
   () => activeKeys.value.filter((k) => k.canResolveCredentials).length,
 )
-const credPermLabel = (item: ApiKeyView) =>
-  tk(item.canRevealCredentials ? 'permRevealCredentials' : 'permResolveCredentials')
 
 const knownRealms = computed(() =>
   normalizeSlugList(
@@ -92,7 +91,9 @@ const knownRealms = computed(() =>
 // 多维前端即时筛选状态
 const filter = reactive<KeyFilterState>(createDefaultKeyFilter())
 const filterOpen = ref(false)
-const filterOptions = computed(() => buildKeyFilterOptions(activeKeys.value))
+const filterOptions = computed(() =>
+  buildKeyFilterOptions(activeKeys.value, { credentialsEnabled: credentialsEnabled.value }),
+)
 const runtimeChips = computed(() =>
   filterOptions.value.runtimes.filter((o) => o.value !== KEY_FILTER_ALL),
 )
@@ -140,15 +141,27 @@ const revokeConsequences = computed(() => [
   tk('revokeConfirmConsequence2'),
 ])
 
+watch(credentialsEnabled, (enabled) => {
+  if (!enabled && filter.permission === 'credentials') {
+    filter.permission = 'all'
+  }
+})
+
 watch(filterOptions, (opts) => {
   if (!keysQuery.data.value) return
   const pruned = pruneStaleKeyFilter(filter, opts)
   if (
     pruned.runtime !== filter.runtime ||
     pruned.env !== filter.env ||
-    pruned.realm !== filter.realm
+    pruned.realm !== filter.realm ||
+    pruned.permission !== filter.permission
   ) {
-    Object.assign(filter, { runtime: pruned.runtime, env: pruned.env, realm: pruned.realm })
+    Object.assign(filter, {
+      runtime: pruned.runtime,
+      env: pruned.env,
+      realm: pruned.realm,
+      permission: pruned.permission,
+    })
   }
 })
 
@@ -246,8 +259,12 @@ async function confirmRevoke() {
   <SettingsPaneShell :title="tk('title')" canvas-max="1320px" stack-class="" class="keys-pane">
     <template #status>
       <span class="tabular-nums">{{ statusActiveText }}</span>
-      <span class="status-sep" aria-hidden="true">·</span>
-      <span class="tabular-nums">{{ tk('statusCredential', { count: credentialKeyCount }) }}</span>
+      <template v-if="credentialsEnabled">
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span class="tabular-nums">{{
+          tk('statusCredential', { count: credentialKeyCount })
+        }}</span>
+      </template>
       <template v-if="revokedKeys.length > 0">
         <span class="status-sep" aria-hidden="true">·</span>
         <span class="tabular-nums">{{ tk('statusRevoked', { count: revokedKeys.length }) }}</span>
@@ -508,125 +525,15 @@ async function confirmRevoke() {
               class="key-ledger-list"
               :aria-label="tk('activeListAria')"
             >
-              <li v-for="item in filteredKeys" :key="item.id" class="key-ledger-row">
-                <div class="key-ledger-main">
-                  <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                    <span class="key-ledger-name">{{ item.name }}</span>
-                    <RuntimeLabel
-                      :family="item.runtimeFamily"
-                      :size="13"
-                      class="text-xs text-muted"
-                    />
-                    <code class="font-mono text-xs text-dimmed">{{ item.prefix }}</code>
-                  </div>
-
-                  <div class="key-ledger-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span
-                      v-for="e in item.envs"
-                      :key="`e:${e}`"
-                      class="k-tag"
-                      :title="envDisplayName(e)"
-                    >
-                      <UIcon :name="icons.env" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                      <span>{{ envDisplayName(e) }}</span>
-                    </span>
-                    <span v-if="item.allowedRealms === null" class="k-meta-kv text-muted">{{
-                      tk('realmAll')
-                    }}</span>
-                    <span v-else-if="!item.allowedRealms.length" class="k-tag is-warn">
-                      <UIcon :name="icons.lock" class="k-icon-12" aria-hidden="true" />
-                      <span>{{ tk('realmGeneric') }}</span>
-                    </span>
-                    <span
-                      v-for="r in item.allowedRealms ?? []"
-                      :key="`r:${r}`"
-                      class="k-tag"
-                      :title="tk('realmTag', { realm: r })"
-                    >
-                      <UIcon
-                        :name="icons.realm"
-                        class="k-icon-12 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ tk('realmTag', { realm: r }) }}</span>
-                    </span>
-                    <span
-                      v-for="f in item.focusRealms ?? []"
-                      :key="`f:${f}`"
-                      class="k-tag is-neutral border-dashed"
-                      :title="tk('focusTag', { realm: f })"
-                    >
-                      <UIcon
-                        :name="icons.focus"
-                        class="k-icon-12 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ tk('focusTag', { realm: f }) }}</span>
-                    </span>
-                    <span class="k-meta-sep" aria-hidden="true" />
-                    <span class="k-meta-kv-key text-xs">
-                      <UIcon
-                        :name="item.canWrite ? icons.edit : icons.reveal"
-                        class="k-icon-12"
-                        aria-hidden="true"
-                      />
-                      <span>{{ item.canWrite ? tk('permReadWrite') : tk('permReadOnly') }}</span>
-                    </span>
-                    <span v-if="item.canResolveCredentials" class="k-meta-sep" aria-hidden="true" />
-                    <span
-                      v-if="item.canResolveCredentials"
-                      class="k-meta-kv-key text-xs text-toned"
-                    >
-                      <UIcon :name="icons.credentials" class="k-icon-12" aria-hidden="true" />
-                      <span>{{ credPermLabel(item) }}</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div class="key-ledger-aside">
-                  <time
-                    v-if="item.lastUsedAt"
-                    class="text-xs whitespace-nowrap text-dimmed"
-                    :datetime="item.lastUsedAt"
-                    :title="formatTime(item.lastUsedAt)"
-                  >
-                    {{ formatRelative(item.lastUsedAt) }}
-                  </time>
-                  <span v-else class="text-xs whitespace-nowrap text-dimmed">{{
-                    tk('neverUsed')
-                  }}</span>
-
-                  <div class="flex flex-wrap justify-end gap-1.5">
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      :icon="icons.edit"
-                      :label="tk('editAction')"
-                      class="shrink-0 whitespace-nowrap"
-                      @click="openEdit(item)"
-                    />
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      :icon="icons.rotate"
-                      :label="tk('rotateAction')"
-                      class="shrink-0 whitespace-nowrap"
-                      @click="requestRotate(item)"
-                    />
-                    <UButton
-                      size="xs"
-                      color="error"
-                      variant="ghost"
-                      :icon="icons.revoked"
-                      :label="tk('revokeAction')"
-                      class="shrink-0 whitespace-nowrap"
-                      @click="requestRevoke(item)"
-                    />
-                  </div>
-                </div>
-              </li>
+              <KeysLedgerRow
+                v-for="item in filteredKeys"
+                :key="item.id"
+                :item="item"
+                :credentials-enabled="credentialsEnabled"
+                @edit="openEdit"
+                @rotate="requestRotate"
+                @revoke="requestRevoke"
+              />
             </ul>
 
             <EmptyState
@@ -900,39 +807,6 @@ async function confirmRevoke() {
   flex-direction: column;
   border-top: 1px solid var(--ui-border);
 }
-.key-ledger-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding: 12px 4px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.key-ledger-row:hover {
-  background: var(--ui-bg-elevated);
-}
-.key-ledger-main {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 18rem;
-}
-.key-ledger-name {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.key-ledger-aside {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  flex: none;
-}
 
 .revoked-summary {
   display: inline-flex;
@@ -966,26 +840,6 @@ async function confirmRevoke() {
 }
 
 @media (max-width: 767.98px) {
-  .key-ledger-row {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .key-ledger-main {
-    flex: none;
-    width: 100%;
-  }
-  .key-ledger-aside {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-  }
-  .key-ledger-meta {
-    column-gap: 10px;
-  }
-  .key-ledger-meta .k-meta-sep {
-    display: none;
-  }
   .quick-connect-preview {
     display: none;
   }

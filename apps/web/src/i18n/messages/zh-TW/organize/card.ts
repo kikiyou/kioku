@@ -70,6 +70,10 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.secretWarningBannerOne': '偵測到 1 處疑似明文憑證，建議改存託管憑證並從正文移除。',
   'organize.card.secretWarningBanner':
     '偵測到 {count} 處疑似明文憑證，建議改存託管憑證並從正文移除。',
+  'organize.card.secretWarningBannerOneNoCreds':
+    '偵測到 1 處疑似明文憑證，建議改存憑證管理工具並從正文移除。',
+  'organize.card.secretWarningBannerNoCreds':
+    '偵測到 {count} 處疑似明文憑證，建議改存憑證管理工具並從正文移除。',
   'organize.card.newCredential': '新建憑證',
 
   'organize.card.integrityMissingLinks': '缺失雙鏈 {links}',

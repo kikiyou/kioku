@@ -230,4 +230,9 @@ export const zhTWCredentialsMessages = {
   'credentials.error.copyFieldFailed': '複製欄位值失敗',
   'credentials.error.updateRealmsFailed': '更新允許場域失敗',
   'credentials.error.saveFailed': '儲存憑證失敗，請重試',
+
+  'credentials.disabled.title': '託管憑證已停用',
+  'credentials.disabled.desc':
+    '目前執行個體已停用託管憑證模組，庫中既有加密憑證未被刪除。如需繼續使用，可在系統功能設定中重新啟用。',
+  'credentials.disabled.openSettings': '前往系統功能',
 } as const satisfies Record<keyof typeof zhCNCredentialsMessages, string>

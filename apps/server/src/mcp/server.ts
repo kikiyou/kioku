@@ -77,6 +77,7 @@ export interface McpRequestOptions {
   onToolDone?: (info: McpToolDoneInfo) => void
   requestMeta?: McpRequestAuditMeta
   contentLocale?: Locale | undefined
+  credentialsEnabled?: boolean | undefined
 }
 
 async function runTool(
@@ -200,12 +201,14 @@ export function createKiokuMcpServer(
 ): McpServer {
   const { onToolDone, requestMeta } = options
   const contentLocale = options.contentLocale ?? locale
+  const credentialsEnabled = options.credentialsEnabled ?? true
   const contentLanguage = localeNameIn(locale, contentLocale)
   const guidance = getGuidance(locale, {
     allowedRealms: key.allowedRealms,
     canWrite: key.canWrite,
     canResolveCredentials: key.canResolveCredentials,
     canRevealCredentials: key.canRevealCredentials,
+    credentialsEnabled,
     runtimeFamily: key.runtimeFamily,
     contentLocale,
   })
@@ -773,6 +776,7 @@ export function createKiokuMcpServer(
     (tool, fn) => runTool(tool, fn, locale, onToolDone),
     requestMeta,
     contentLocale,
+    credentialsEnabled,
   )
 
   return server

@@ -64,8 +64,9 @@ export function registerCredentialTools(
   runTool: RunToolFn,
   requestMeta: McpRequestAuditMeta = {},
   contentLocale: Locale = locale,
+  credentialsEnabled = true,
 ): void {
-  const tools = credentialToolset(key)
+  const tools = credentialToolset(key, { credentialsEnabled })
   if (!tools.list && !tools.save && !tools.reveal) return
 
   const contentLanguage = localeNameIn(locale, contentLocale)

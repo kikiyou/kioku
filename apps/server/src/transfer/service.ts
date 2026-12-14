@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import {
   bootModeToPinned,
   buildSearchTags,
+  CREDENTIALS_DISABLED_CODE,
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
   deriveEntryTitle,
@@ -42,6 +43,7 @@ import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
 import { syncEntryLinks } from '../memory/links'
 import { insertWithAllocatedShortId } from '../memory/shortId'
+import { isCredentialsEnabled } from '../system/features'
 import { decryptExportCredentials, encryptExportCredentials } from './crypto'
 import { fetchLoreBackup } from './loreFetch'
 import { parseLoreToEntries } from './loreParse'
@@ -724,6 +726,9 @@ export async function applyTransferImport(
     let skippedCredentials = 0
 
     if (wantsCredentials && masterKey) {
+      if (!(await isCredentialsEnabled(tx))) {
+        throw new MemoryError(403, t(locale, 'cred.featureDisabled'), CREDENTIALS_DISABLED_CODE)
+      }
       const existingCreds = await tx.select({ slug: credentials.slug }).from(credentials)
       const takenSlugs = new Set(existingCreds.map((c) => c.slug))
       const { key, id: keyId } = encryptionKey(masterKey)
