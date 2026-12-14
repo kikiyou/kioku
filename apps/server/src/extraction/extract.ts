@@ -2,6 +2,7 @@ import { normalizeSlugList, parseEpisodeSignals, type Locale } from '@kioku/cont
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import { resolveAllowedRealmsWithFocus, type AccessScope } from '../access/scope'
+import { scrubAutoCaptureText } from '../credential/secretScrubber'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
@@ -17,6 +18,7 @@ import {
   buildRollingEpisodeMessages,
   evaluateEpisodeResponse,
   safeLoadInstanceLocale,
+  scrubEpisodeSignalList,
   type EpisodeParseResult,
   type EpisodePromptContext,
 } from './prompt'
@@ -58,8 +60,10 @@ const TRIVIAL_ACK_TEXT_RE = new RegExp(
 )
 const SUBSTANTIVE_REPLY_HINT_RE = /```|:\/\/|\[\[m-[2-9a-hjkmnp-tv-z]{6,8}|\{\{cred:/i
 
+const REDACTED_TOKEN_RE = /\[REDACTED_(?:CREDENTIAL|SECRET)\]/g
+
 function countEffectiveChars(text: string): number {
-  return text.replace(TRIVIAL_NON_MEANINGFUL_RE, '').length
+  return text.replace(REDACTED_TOKEN_RE, '').replace(TRIVIAL_NON_MEANINGFUL_RE, '').length
 }
 
 function isPureAckOrGreetingText(text: string): boolean {
@@ -162,7 +166,7 @@ async function callFastEpisodeModel(
     callContext: baseCallContext,
     locale,
   })
-  let evaluated = evaluateEpisodeResponse(result.content, locale)
+  let evaluated = evaluateEpisodeResponse(result.content, locale, { scrubSecrets: true })
   if (evaluated.status === 'invalid' && !signal?.aborted) {
     const repairMessages = buildSemanticRepairMessages(
       messages,
@@ -180,7 +184,7 @@ async function callFastEpisodeModel(
       callContext: { ...baseCallContext, subStage: 'repair_json' },
       locale,
     })
-    evaluated = evaluateEpisodeResponse(retryResult.content, locale)
+    evaluated = evaluateEpisodeResponse(retryResult.content, locale, { scrubSecrets: true })
   }
   return evaluated
 }
@@ -404,6 +408,13 @@ export async function extractEpisodeBatch(
       ...(jobId ? { jobId } : {}),
     }
 
+    // 拼提示词（inlineText 折叠多行）前再次幂等脱敏，兜住存量缓冲与「先对话后存凭据」场景
+    const scrubbedRows = freshRows.map((row) => ({
+      ...row,
+      userText: scrubAutoCaptureText(row.userText),
+      replyText: scrubAutoCaptureText(row.replyText),
+    }))
+
     const anchor = group.sessionId
       ? await findActiveRollingAnchor(
           db,
@@ -416,14 +427,16 @@ export async function extractEpisodeBatch(
 
     if (anchor) {
       const existingSignals = parseEpisodeSignals(anchor.disclosure)
+      const scrubbedExistingFacts = scrubEpisodeSignalList(existingSignals.facts)
+      const scrubbedExistingDirectives = scrubEpisodeSignalList(existingSignals.directives)
       const rollingMessages = buildRollingEpisodeMessages(
         {
-          title: anchor.title,
-          summary: anchor.content,
-          facts: existingSignals.facts,
-          directives: existingSignals.directives,
+          title: scrubAutoCaptureText(anchor.title),
+          summary: scrubAutoCaptureText(anchor.content),
+          facts: scrubbedExistingFacts,
+          directives: scrubbedExistingDirectives,
         },
-        freshRows,
+        scrubbedRows,
         promptContext,
         locale,
       )
@@ -486,7 +499,7 @@ export async function extractEpisodeBatch(
           entryService.enqueueEmbed(committed.row.id)
         }
         if (!hasMissingScopeKey && groupScopes.length > 0 && !signal?.aborted) {
-          const existingSet = new Set(existingSignals.directives.map((d) => d.trim().toLowerCase()))
+          const existingSet = new Set(scrubbedExistingDirectives.map((d) => d.trim().toLowerCase()))
           const newDirectives = evaluated.data.directives.filter(
             (d) => !existingSet.has(d.trim().toLowerCase()),
           )
@@ -525,7 +538,7 @@ export async function extractEpisodeBatch(
       if (signal?.aborted) break
     }
 
-    const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)
+    const standaloneMessages = buildEpisodeMessages(scrubbedRows, promptContext, locale)
     const evaluated = await callFastEpisodeModel(
       conn,
       standaloneMessages,

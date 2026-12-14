@@ -10,11 +10,13 @@ import {
 import { and, eq, sql } from 'drizzle-orm'
 
 import { hasOverlap, readableEntrySql, type AccessScope, type SceneFocus } from '../access/scope'
+import { prepareEmbeddingQuery } from '../credential/secretScrubber'
 import type { MasterKey } from '../crypto/keyring'
 import { STATEMENT_MICROS, type Db, type Tx } from '../db/client'
 import { transactionMoment } from '../db/moment'
 import { entries, entryEmbeddings } from '../db/schema'
 import { t } from '../i18n'
+import { isTrivialRecallPrompt } from '../lifecycle/lifecycle'
 import { expandOneHopNeighbors } from '../memory/links'
 import { embedTexts, type ModelCallContext } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
@@ -88,12 +90,16 @@ export async function embedQuery(
   locale: Locale = DEFAULT_LOCALE,
   onDegraded?: () => void,
 ): Promise<QueryVector | null> {
+  const prepared = prepareEmbeddingQuery(query, MAX_QUERY_CHARS)
+  if (!prepared.query || (prepared.redacted && isTrivialRecallPrompt(prepared.query))) {
+    return null
+  }
   const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding', undefined, locale).catch(
     () => null,
   )
   if (!conn) return null
   try {
-    const [vector] = await embedTexts(conn, [normalizeQuery(query)], {
+    const [vector] = await embedTexts(conn, [prepared.query], {
       timeoutMs,
       callContext: callContext ?? { purpose: 'recall_api', triggerSource: 'system' },
       locale,
@@ -321,7 +327,7 @@ export async function recallEntries(
           embedQuery(
             db,
             masterKey,
-            query,
+            rawQuery,
             options.semanticTimeoutMs ?? 10_000,
             options.callContext,
             locale,

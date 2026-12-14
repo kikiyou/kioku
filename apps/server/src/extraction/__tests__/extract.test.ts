@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveAllowedRealmsWithFocus } from '../../access/scope'
+import {
+  recordScrubSecrets,
+  resetSecretScrubberForTest,
+  SCRUB_REPLACEMENT,
+  SECRET_PATTERN_REPLACEMENT,
+} from '../../credential/secretScrubber'
 import type { Db } from '../../db/client'
 import { apiKeys, entries, settings, turnBuffer } from '../../db/schema'
 import type { EntryService } from '../../memory/service'
@@ -722,5 +728,184 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         directives: [],
       },
     })
+  })
+
+  it('extractEpisodeBatch 在出站前补洗存量缓冲与新入 LRU 凭据，并对模型回显明文做输出端兜底', async () => {
+    const t0 = Date.now()
+    const laterSavedSecret = 'LaterSaved#VaultPass2026'
+    const rawOpenAiKey = ['sk', 'proj', 'EchoBackSecret1234567890abcdef'].join('-')
+    const pemBegin = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+    const pemBody = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj'
+
+    // 模拟轮次写入缓冲时该凭据尚未存入凭据库，抽取消耗前才进入 LRU
+    recordScrubSecrets([laterSavedSecret], t0)
+    try {
+      const db = makeFakeExtractDb({
+        keys: [{ id: 'k-sec', envs: ['mac'], allowedRealms: ['work'] }],
+        turns: [
+          {
+            id: 1,
+            keyId: 'k-sec',
+            deviceKey: 'mac-mini',
+            projectSlug: 'kioku',
+            sessionId: 'sess-sec',
+            turnHash: computeTurnHash('u-sec', 'r-sec'),
+            userText: `排查接口鉴权，临时用 ${laterSavedSecret}\n${pemBegin}\n${pemBody}\n请定位根因`,
+            replyText: `已核查请求头中的 ${rawOpenAiKey}，确认是上游网关超时。`,
+            createdAt: new Date(t0),
+          },
+        ],
+      })
+
+      // 模拟模型未遵守软规则，在 title / summary / facts / directives 中回显明文密钥
+      nextChatPayload = {
+        title: `修复 ${rawOpenAiKey} 超时`,
+        summary: `网关超时与 ${laterSavedSecret} 无关，已调大超时阈值。`,
+        facts: [rawOpenAiKey, `上游超时阈值已调至 30s，避免误用 ${rawOpenAiKey}`],
+        directives: [laterSavedSecret, `不要在调试日志中打印 ${rawOpenAiKey}`],
+      }
+
+      const written: unknown[] = []
+      const fakeEntries = {
+        writeEpisode: vi.fn(async (input: unknown) => {
+          written.push(input)
+          return { shortId: 'm-sec001' }
+        }),
+      } as unknown as EntryService
+
+      const res = await extractEpisodeBatch(db, null, fakeEntries, {
+        deviceKey: 'mac-mini',
+        projectSlug: 'kioku',
+        sessionId: 'sess-sec',
+      })
+
+      expect(res.createdShortId).toBe('m-sec001')
+      // 断言发往上游模型的提示词不含任何明文（且未闭合 PEM 在折叠多行前已被完整清理）
+      const outbound = JSON.stringify(capturedMessages)
+      expect(outbound).not.toContain(laterSavedSecret)
+      expect(outbound).not.toContain(rawOpenAiKey)
+      expect(outbound).not.toContain(pemBody)
+      expect(outbound).toContain(SCRUB_REPLACEMENT)
+      expect(outbound).toContain(SECRET_PATTERN_REPLACEMENT)
+      expect(outbound).toContain('请定位根因')
+
+      // 断言写库前的输出端脱敏兜底生效，且仅含占位符的单条信号已被剔除
+      expect(written).toHaveLength(1)
+      const record = written[0] as {
+        title: string
+        content: string
+        facts?: string[]
+        directives?: string[]
+      }
+      expect(record.title).toBe(`修复 ${SECRET_PATTERN_REPLACEMENT} 超时`)
+      expect(record.content).toBe(`网关超时与 ${SCRUB_REPLACEMENT} 无关，已调大超时阈值。`)
+      expect(record.facts).toEqual([
+        `上游超时阈值已调至 30s，避免误用 ${SECRET_PATTERN_REPLACEMENT}`,
+      ])
+      expect(record.directives).toEqual([`不要在调试日志中打印 ${SECRET_PATTERN_REPLACEMENT}`])
+
+      // 若模型仅输出纯密钥且脱敏后无任何有效语义，应降级为 empty 跳过写库并正常消费缓冲
+      capturedMessages.length = 0
+      const deletedSpy = vi.fn()
+      const emptyDb = makeFakeExtractDb({
+        keys: [{ id: 'k-sec', envs: ['mac'], allowedRealms: ['work'] }],
+        turns: [
+          {
+            id: 2,
+            keyId: 'k-sec',
+            deviceKey: 'mac-mini',
+            projectSlug: 'kioku',
+            sessionId: 'sess-sec-empty',
+            turnHash: computeTurnHash('u-only-secret', 'r-only-secret'),
+            userText: `核对配置 ${rawOpenAiKey}`,
+            replyText: '已确认配置内容。',
+            createdAt: new Date(t0),
+          },
+        ],
+        onDelete: deletedSpy,
+      })
+      nextChatPayload = {
+        title: rawOpenAiKey,
+        summary: `${rawOpenAiKey} ${laterSavedSecret}`,
+        facts: [rawOpenAiKey],
+        directives: [laterSavedSecret],
+      }
+      const writeSpy = vi.fn()
+      const emptyRes = await extractEpisodeBatch(
+        emptyDb,
+        null,
+        { writeEpisode: writeSpy } as unknown as EntryService,
+        {
+          deviceKey: 'mac-mini',
+          projectSlug: 'kioku',
+          sessionId: 'sess-sec-empty',
+        },
+      )
+      expect(emptyRes.createdShortId).toBeNull()
+      expect(emptyRes.skippedReason).toBe('no_summary')
+      expect(writeSpy).not.toHaveBeenCalled()
+      expect(deletedSpy).toHaveBeenCalled()
+
+      // 截断前脱敏回归：超 100 字 JWT、title 为空 48 字回退截断 DB URI、多短 LRU 凭据膨胀越界均零泄露
+      const jwt = [
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+        'eyJzdWIiOiJ1c2VyLTQyIiwicm9sZSI6ImFkbWluIn0',
+        'K9xM2pQ7wV4nB8zL1tR6yF3cH5dJ0sA',
+      ].join('.')
+      const dbUri = ['postgres://svc_app', 'Pr0dSynthPass99@db.prod.internal:5432/orders'].join(':')
+      const shortSecrets = ['SecPass1', 'SecPass2', 'SecPass3', 'SecPass4', 'SecPass5']
+      recordScrubSecrets(shortSecrets, t0)
+
+      const evaluatedClip = evaluateEpisodeResponse(
+        JSON.stringify({
+          title: '',
+          summary: `排查生产订单数据库连接异常时误记录了 ${dbUri} 需立刻清理`,
+          facts: [`不要在请求头中打印 Bearer ${jwt}`, shortSecrets.join(' ')],
+          directives: [shortSecrets.join(' / ')],
+        }),
+        'zh-CN',
+        { scrubSecrets: true },
+      )
+      expect(evaluatedClip.status).toBe('summary')
+      if (evaluatedClip.status === 'summary') {
+        expect(evaluatedClip.data.title).not.toContain('Pr0dSynth')
+        expect(evaluatedClip.data.title).toContain(SECRET_PATTERN_REPLACEMENT)
+        expect(evaluatedClip.data.summary).not.toContain('Pr0dSynthPass99')
+        expect(evaluatedClip.data.facts).toEqual([
+          `不要在请求头中打印 Bearer ${SECRET_PATTERN_REPLACEMENT}`,
+        ])
+        expect(evaluatedClip.data.directives).toEqual([])
+      }
+
+      // 控制字符夹带密钥或纯控制字符标题同样被规整过滤并回退有效标题
+      const withCtrl = evaluateEpisodeResponse(
+        JSON.stringify({
+          title: '\u0007',
+          summary: '有效摘要正文用于标题回退。',
+          facts: [`\u0007${rawOpenAiKey}`],
+          directives: [`\u0007${laterSavedSecret}\u0007`],
+        }),
+        'zh-CN',
+        { scrubSecrets: true },
+      )
+      expect(withCtrl.status).toBe('summary')
+      if (withCtrl.status === 'summary') {
+        expect(withCtrl.data.title).toBe('有效摘要正文用于标题回退。')
+        expect(withCtrl.data.facts).toEqual([])
+        expect(withCtrl.data.directives).toEqual([])
+      }
+
+      // 纯占位符单轮桶由 isTrivialSingleTurnBucket 前置跳过，避免无产出快速模型调用
+      expect(
+        isTrivialSingleTurnBucket([
+          {
+            userText: `${SECRET_PATTERN_REPLACEMENT} ${SCRUB_REPLACEMENT}`,
+            replyText: '已收到。',
+          },
+        ]),
+      ).toBe(true)
+    } finally {
+      resetSecretScrubberForTest()
+    }
   })
 })

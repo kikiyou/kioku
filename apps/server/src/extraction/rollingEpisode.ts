@@ -15,13 +15,14 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 
 import { momentSql, stillValidSql, textArraySql } from '../access/scope'
+import { scrubAutoCaptureText } from '../credential/secretScrubber'
 import { withTx, type Db, type Tx } from '../db/client'
 import { dreamSuggestions, entries, entryEmbeddings, entryEvents, turnBuffer } from '../db/schema'
 import { t } from '../i18n'
 import { toSnapshot } from '../memory/entryViews'
 import { insertWithAllocatedShortId } from '../memory/shortId'
 import { sameRealms } from './dreamPrompt'
-import { cleanEpisodeSignalList } from './prompt'
+import { cleanEpisodeSignalList, isRedactedOnlyText, scrubEpisodeSignalList } from './prompt'
 
 export type EntryRow = typeof entries.$inferSelect
 
@@ -557,13 +558,25 @@ export async function commitRollingEpisodeUpdate(
     }
 
     const existingSignals = parseEpisodeSignals(locked.disclosure)
-    const mergedSignals = mergeRollingSignals(existingSignals, {
-      facts: [...input.facts],
-      directives: [...input.directives],
-    })
+    // 合并前对历史锚点与新增信号统一执行幂等脱敏与纯占位符清理，防止存量或后入 LRU 的旧明文随滚动合并留存并重新入队嵌入
+    const mergedSignals = mergeRollingSignals(
+      {
+        facts: scrubEpisodeSignalList(existingSignals.facts),
+        directives: scrubEpisodeSignalList(existingSignals.directives),
+      },
+      {
+        facts: scrubEpisodeSignalList(input.facts),
+        directives: scrubEpisodeSignalList(input.directives),
+      },
+    )
     const nextDisclosure = serializeEpisodeSignals(mergedSignals)
-    const nextTitle = deriveEntryTitle(input.title, input.content, locked.shortId)
-    const nextContent = input.content
+    const nextContent = scrubAutoCaptureText(input.content)
+    const scrubbedTitle = scrubAutoCaptureText(input.title).trim()
+    const nextTitle = deriveEntryTitle(
+      isRedactedOnlyText(scrubbedTitle) ? '' : scrubbedTitle,
+      nextContent,
+      locked.shortId,
+    )
     const nextEnvs = normalizeSlugList([...locked.envs, ...input.envs])
     const nextProjects = normalizeSlugList([
       ...locked.projects,
