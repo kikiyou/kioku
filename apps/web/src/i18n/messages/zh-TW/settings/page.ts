@@ -40,6 +40,27 @@ export const zhTWSettingsPageMessages = {
   'settings.features.enabledToast': '已啟用託管憑證',
   'settings.features.disabledToast': '已停用託管憑證',
   'settings.features.saveFailed': '儲存系統功能設定失敗',
+  'settings.features.confirmDisableTitle': '停用託管憑證？',
+  'settings.features.confirmDisableAction': '停用託管憑證',
+  'settings.features.confirmDisableImpactApi':
+    '所有憑證介面、命令列取值與 MCP 憑證工具將立即拒絕存取。',
+  'settings.features.confirmDisableImpactUi':
+    '導覽列隱藏「憑證」入口，停用期間新簽發或授權的存取金鑰將不授予憑證權限。',
+  'settings.features.confirmDisableImpactEmpty': '隨時可在此頁面重新啟用。',
+  'settings.features.confirmDisableImpactDormantOne':
+    '已儲存的 1 條加密憑證不會刪除，將保留為休眠狀態直至重新啟用。',
+  'settings.features.confirmDisableImpactDormantMany':
+    '已儲存的 {count} 條加密憑證不會刪除，將保留為休眠狀態直至重新啟用。',
+  'settings.features.confirmEnableTitle': '啟用託管憑證？',
+  'settings.features.confirmEnableAction': '啟用託管憑證',
+  'settings.features.confirmEnableImpactUi':
+    '恢復導覽列「憑證」入口、憑證管理頁面與相關介面及命令列存取。',
+  'settings.features.confirmEnableImpactKeys':
+    '先前已授權憑證權限的存取金鑰將恢復對應的憑證介面與 MCP 工具能力。',
+  'settings.features.confirmEnableImpactDormantOne': '1 條休眠加密憑證將恢復可用。',
+  'settings.features.confirmEnableImpactDormantMany': '{count} 條休眠加密憑證將恢復可用。',
+  'settings.features.confirmEnableImpactNoMasterKey':
+    '目前執行個體未設定 KIOKU_MASTER_KEY，啟用後暫無法儲存新的加密憑證。',
 
   'settings.about.title': '關於',
   'settings.about.subtitle': '檢視服務版本、執行環境、資料規模與開源資訊。',

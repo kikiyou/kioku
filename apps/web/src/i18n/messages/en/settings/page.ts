@@ -40,6 +40,29 @@ export const enSettingsPageMessages = {
   'settings.features.enabledToast': 'Managed credentials enabled',
   'settings.features.disabledToast': 'Managed credentials disabled',
   'settings.features.saveFailed': 'Failed to save system features',
+  'settings.features.confirmDisableTitle': 'Disable Managed Credentials?',
+  'settings.features.confirmDisableAction': 'Disable Managed Credentials',
+  'settings.features.confirmDisableImpactApi':
+    'All credential APIs, CLI injection, and MCP credential tools will immediately reject requests.',
+  'settings.features.confirmDisableImpactUi':
+    'The Credentials navigation entry is hidden, and access keys issued or authorized while disabled will not be granted credential permissions.',
+  'settings.features.confirmDisableImpactEmpty': 'Can be re-enabled from this page at any time.',
+  'settings.features.confirmDisableImpactDormantOne':
+    '1 stored encrypted credential will not be deleted and remains dormant until re-enabled.',
+  'settings.features.confirmDisableImpactDormantMany':
+    '{count} stored encrypted credentials will not be deleted and remain dormant until re-enabled.',
+  'settings.features.confirmEnableTitle': 'Enable Managed Credentials?',
+  'settings.features.confirmEnableAction': 'Enable Managed Credentials',
+  'settings.features.confirmEnableImpactUi':
+    'Restores the Credentials navigation entry, management page, APIs, and CLI access.',
+  'settings.features.confirmEnableImpactKeys':
+    'Access keys previously granted credential permissions regain their credential API and MCP tool access.',
+  'settings.features.confirmEnableImpactDormantOne':
+    '1 dormant encrypted credential will become available again.',
+  'settings.features.confirmEnableImpactDormantMany':
+    '{count} dormant encrypted credentials will become available again.',
+  'settings.features.confirmEnableImpactNoMasterKey':
+    'KIOKU_MASTER_KEY is not configured; new encrypted credentials cannot be saved until it is set.',
 
   'settings.about.title': 'About',
   'settings.about.subtitle': 'Service version, runtime environment, data summary, and license.',

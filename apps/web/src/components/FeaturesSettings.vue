@@ -2,13 +2,14 @@
 import type { Me } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { ME_KEY, useSession } from '../composables/useSession'
 import { t } from '../i18n'
 import { icons } from '../icons'
+import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -29,6 +30,8 @@ const featuresQuery = useQuery({
 
 const saving = ref(false)
 const saveError = ref<string | null>(null)
+const confirmOpen = ref(false)
+const confirmTarget = ref(false)
 
 const credentialsEnabled = computed(
   () =>
@@ -66,8 +69,15 @@ const credentialsChoice = computed<ToggleChoice>({
   get: () => (credentialsEnabled.value ? 'on' : 'off'),
   set: (value) => {
     const next = value === 'on'
-    if (next !== credentialsEnabled.value) void toggleCredentials(next)
+    if (next !== credentialsEnabled.value) requestToggle(next)
   },
+})
+
+watch(credentialsEnabled, (current) => {
+  if (!saving.value && confirmOpen.value && confirmTarget.value === current) {
+    confirmOpen.value = false
+    saveError.value = null
+  }
 })
 
 const dormantNote = computed(() =>
@@ -75,6 +85,69 @@ const dormantNote = computed(() =>
     ? t('settings.features.dormantNoteOne')
     : t('settings.features.dormantNoteMany', { count: storedCredentialCount.value }),
 )
+
+const confirmModal = computed(() => {
+  const enabling = confirmTarget.value
+  const count = storedCredentialCount.value
+  if (!enabling) {
+    return {
+      title: t('settings.features.confirmDisableTitle'),
+      action: t('settings.features.confirmDisableAction'),
+      actionIcon: icons.cancel,
+      titleIcon: icons.warning,
+      tone: 'error' as const,
+      consequences: [
+        t('settings.features.confirmDisableImpactApi'),
+        t('settings.features.confirmDisableImpactUi'),
+        count === 0
+          ? t('settings.features.confirmDisableImpactEmpty')
+          : count === 1
+            ? t('settings.features.confirmDisableImpactDormantOne')
+            : t('settings.features.confirmDisableImpactDormantMany', { count }),
+      ],
+    }
+  }
+  const consequences = [
+    t('settings.features.confirmEnableImpactUi'),
+    t('settings.features.confirmEnableImpactKeys'),
+  ]
+  if (count > 0) {
+    consequences.push(
+      count === 1
+        ? t('settings.features.confirmEnableImpactDormantOne')
+        : t('settings.features.confirmEnableImpactDormantMany', { count }),
+    )
+  }
+  if (!hasMasterKey.value) {
+    consequences.push(t('settings.features.confirmEnableImpactNoMasterKey'))
+  }
+  return {
+    title: t('settings.features.confirmEnableTitle'),
+    action: t('settings.features.confirmEnableAction'),
+    actionIcon: icons.check,
+    titleIcon: icons.credentials,
+    tone: 'primary' as const,
+    consequences,
+  }
+})
+
+function requestToggle(next: boolean) {
+  if (saving.value || next === credentialsEnabled.value) return
+  saveError.value = null
+  confirmTarget.value = next
+  confirmOpen.value = true
+}
+
+function closeConfirm() {
+  if (saving.value) return
+  confirmOpen.value = false
+  saveError.value = null
+}
+
+async function confirmToggle() {
+  if (!confirmOpen.value) return
+  await toggleCredentials(confirmTarget.value)
+}
 
 async function toggleCredentials(next: boolean) {
   if (saving.value) return
@@ -94,6 +167,7 @@ async function toggleCredentials(next: boolean) {
       queryClient.removeQueries({ queryKey: ['credentials'] })
     }
     void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
+    confirmOpen.value = false
     toast.add({
       title: saved.features.credentials
         ? t('settings.features.enabledToast')
@@ -158,9 +232,21 @@ async function toggleCredentials(next: boolean) {
           </div>
         </div>
       </div>
-
-      <p v-if="saveError" class="text-sm text-error" role="alert">{{ saveError }}</p>
     </section>
+
+    <ConsequenceModal
+      :open="confirmOpen"
+      :title="confirmModal.title"
+      :consequences="confirmModal.consequences"
+      :action="confirmModal.action"
+      :action-icon="confirmModal.actionIcon"
+      :title-icon="confirmModal.titleIcon"
+      :tone="confirmModal.tone"
+      :busy="saving"
+      :error="saveError"
+      @confirm="confirmToggle"
+      @close="closeConfirm"
+    />
   </SettingsPaneShell>
 </template>
 
