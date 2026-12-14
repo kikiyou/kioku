@@ -1,4 +1,4 @@
-import { CreateEntryRequest } from '@kioku/contracts'
+import { CreateEntryRequest, SCENE_SLUG_PATTERN } from '@kioku/contracts'
 
 import { EMBEDDING_DIMENSIONS } from '../../db/schema'
 
@@ -136,6 +136,8 @@ export interface NearDuplicateQueryDetail {
   distinctRankAt10: number | null
   distinctHitAt5: number
   distinctHitAt10: number
+  // 因近义簇冗余占位（clusterHitsAt5 >= 2）掉出 Top-5，但在 Top-10 内仍可达
+  distinctSqueezedOut: number
   top5: readonly RankedRetrievalHit[]
 }
 
@@ -345,8 +347,10 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
     if (q.focus) {
       for (const dim of ['envs', 'realms', 'projects', 'runtimes'] as const) {
         const vals = q.focus[dim]
-        if (vals?.some((v) => !v.trim())) {
-          errors.push(`查询用例 ${q.id} 的 focus.${dim} 包含空值`)
+        for (const v of vals ?? []) {
+          if (!SCENE_SLUG_PATTERN.test(v)) {
+            errors.push(`查询用例 ${q.id} 的 focus.${dim} 包含非法场景标签：${v}`)
+          }
         }
       }
     }
@@ -391,19 +395,28 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
       if (!targetIds.length) {
         errors.push(`双链查询 ${q.id} 缺少 linkTargetIds`)
       }
-      const directSet = new Set(directIds)
+      const directSet = new Set<string>()
       for (const id of directIds) {
         if (!entryIds.has(id)) {
           errors.push(`双链查询 ${q.id} 的 directHitId 不存在：${id}`)
         }
+        if (directSet.has(id)) {
+          errors.push(`双链查询 ${q.id} 存在重复的 directHitId：${id}`)
+        }
+        directSet.add(id)
         if (!seenExpected.has(id)) {
           errors.push(`双链查询 ${q.id} 的 directHitId 未包含在 expectedIds 中：${id}`)
         }
       }
+      const seenTargets = new Set<string>()
       for (const id of targetIds) {
         if (!entryIds.has(id)) {
           errors.push(`双链查询 ${q.id} 的 linkTargetId 不存在：${id}`)
         }
+        if (seenTargets.has(id)) {
+          errors.push(`双链查询 ${q.id} 存在重复的 linkTargetId：${id}`)
+        }
+        seenTargets.add(id)
         if (directSet.has(id)) {
           errors.push(`双链查询 ${q.id} 的 linkTargetId 与 directHitIds 重叠：${id}`)
         }
@@ -425,10 +438,15 @@ export function validateRetrievalCorpus(corpus: RetrievalEvalCorpus): string[] {
       if (!distractors.length) {
         errors.push(`场景冲突查询 ${q.id} 缺少 conflictDistractorIds`)
       }
+      const seenDistractors = new Set<string>()
       for (const id of distractors) {
         if (!entryIds.has(id)) {
           errors.push(`场景冲突查询 ${q.id} 的 conflictDistractorId 不存在：${id}`)
         }
+        if (seenDistractors.has(id)) {
+          errors.push(`场景冲突查询 ${q.id} 存在重复的 conflictDistractorId：${id}`)
+        }
+        seenDistractors.add(id)
         if (seenExpected.has(id)) {
           errors.push(`场景冲突查询 ${q.id} 的 conflictDistractorId 与 expectedIds 重叠：${id}`)
         }
@@ -575,6 +593,8 @@ export function evaluateNearDuplicateSlice(
     const clusterFullAt5 = top5.length >= 5 && clusterHitsAt5 >= 5 ? 1 : 0
     const distinctHitAt5 = distinctRank !== null ? 1 : 0
     const distinctHitAt10 = distinctRankAt10 !== null ? 1 : 0
+    const distinctSqueezedOut =
+      distinctHitAt5 === 0 && distinctHitAt10 === 1 && clusterHitsAt5 >= 2 ? 1 : 0
 
     return {
       queryId: q.id,
@@ -591,6 +611,7 @@ export function evaluateNearDuplicateSlice(
       distinctRankAt10,
       distinctHitAt5,
       distinctHitAt10,
+      distinctSqueezedOut,
       top5,
     }
   })
@@ -598,7 +619,6 @@ export function evaluateNearDuplicateSlice(
   const total = perQuery.length
   const mean = (pick: (d: NearDuplicateQueryDetail) => number) =>
     total > 0 ? perQuery.reduce((sum, item) => sum + pick(item), 0) / total : 0
-  const distinctHitAt5Rate = mean((d) => d.distinctHitAt5)
 
   return {
     total,
@@ -606,9 +626,9 @@ export function evaluateNearDuplicateSlice(
     clusterOccupancyAt5: mean((d) => d.clusterOccupancyAt5),
     excessRedundancyAt5: mean((d) => d.excessRedundancyAt5),
     clusterFullAt5Rate: mean((d) => d.clusterFullAt5),
-    distinctHitAt5Rate,
+    distinctHitAt5Rate: mean((d) => d.distinctHitAt5),
     distinctHitAt10Rate: mean((d) => d.distinctHitAt10),
-    distinctSqueezedOutRate: total > 0 ? 1 - distinctHitAt5Rate : 0,
+    distinctSqueezedOutRate: mean((d) => d.distinctSqueezedOut),
     perQuery,
   }
 }
@@ -632,35 +652,39 @@ export function evaluateWikiLinkSlice(
     const directTop1 = top5[0] && directSet.has(top5[0].corpusId) ? 1 : 0
     let maxDirectRank = 0
     let directMatchedCount = 0
-    let minLinkOnlyTargetRank = Number.POSITIVE_INFINITY
+    let minLinkDiffusedRank = Number.POSITIVE_INFINITY
     let reachedTargets = 0
 
     for (let i = 0; i < top5.length; i++) {
       const hit = top5[i]!
       const rank = i + 1
-      if (directSet.has(hit.corpusId)) {
+      const isDirect = directSet.has(hit.corpusId)
+      if (isDirect) {
         directMatchedCount += 1
         if (rank > maxDirectRank) maxDirectRank = rank
       }
+      const isLinkOnly = Boolean(hit.via?.length) && hit.via!.every((source) => source === 'link')
       if (targetSet.has(hit.corpusId)) {
         if (hit.via?.includes('link')) reachedTargets += 1
-        if (rank < minLinkOnlyTargetRank) minLinkOnlyTargetRank = rank
+        if (rank < minLinkDiffusedRank) minLinkDiffusedRank = rank
+      } else if (!isDirect && isLinkOnly && rank < minLinkDiffusedRank) {
+        minLinkDiffusedRank = rank
       }
     }
 
     const directAboveLink =
-      directMatchedCount === directIds.length &&
+      directMatchedCount === directSet.size &&
       directMatchedCount > 0 &&
-      maxDirectRank < minLinkOnlyTargetRank
+      maxDirectRank < minLinkDiffusedRank
         ? 1
         : 0
-    const linkTargetReachRate = targetIds.length > 0 ? reachedTargets / targetIds.length : 0
+    const linkTargetReachRate = targetSet.size > 0 ? reachedTargets / targetSet.size : 0
 
     const baselineTop5 = withoutLinksByQueryId
       ? dedupeTop5(withoutLinksByQueryId.get(q.id) ?? [])
       : []
     const baselineIds = new Set(baselineTop5.map((h) => h.corpusId))
-    const baselineLeakedTargets = targetIds.filter((id) => baselineIds.has(id))
+    const baselineLeakedTargets = [...targetSet].filter((id) => baselineIds.has(id))
 
     return {
       queryId: q.id,
@@ -798,7 +822,7 @@ export function formatEvalReport(label: string, summary: RetrievalEvalSummary): 
     )
   }
   lines.push(
-    `  suggested floors (baseline - 0.05): hit1=${floorWithMargin(summary.hit1).toFixed(2)} hit3=${floorWithMargin(summary.hit3).toFixed(2)} mrr=${floorWithMargin(summary.mrr).toFixed(2)} recall5=${floorWithMargin(summary.recall5).toFixed(2)}`,
+    `  suggested floors (baseline - 0.05): hit1=${floorWithMargin(summary.hit1).toFixed(2)} hit3=${floorWithMargin(summary.hit3).toFixed(2)} mrr=${floorWithMargin(summary.mrr).toFixed(2)} recall5=${floorWithMargin(summary.recall5).toFixed(2)} completeAt5=${floorWithMargin(summary.completeAt5).toFixed(2)}`,
   )
   for (const miss of summary.missesTop3) {
     const got =

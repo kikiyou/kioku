@@ -411,6 +411,7 @@ describe.skipIf(!testDatabaseUrl)(
           includeLinks: true,
         })
         expect(hyNoLinks.degradedCount, '双链对照查询不允许静默降级').toBe(0)
+        expect(hyNoLinks.embedReqDelta).toBe(wikiLinkQueries.length)
         expect(hyWithLinks.degradedCount, '双链混合召回不允许静默降级').toBe(0)
         expect(hyWithLinks.embedReqDelta).toBe(wikiLinkQueries.length)
 
@@ -449,13 +450,22 @@ describe.skipIf(!testDatabaseUrl)(
           WIKI_LINK_THRESHOLDS.hybrid.linkTargetReachRate,
         )
 
-        // 纯全文路径同样验证双链扩散不反超直接命中
+        // 纯全文下 BM25F 噪声分常高于 0.55 衰减链接分，仅部分双链能进 Top-5；此处验证确有扩散命中且不反超直接命中
         const ftWithLinks = await runQueryBatch(wikiLinkQueries, 'fulltext', {
           limit: EVAL_LIMIT,
           includeLinks: true,
         })
         expect(ftWithLinks.embedReqDelta).toBe(0)
         const ftLinkSummary = evaluateWikiLinkSlice(wikiLinkQueries, ftWithLinks.resultsByQueryId)
+        if (process.env.KIOKU_EVAL_REPORT === '1') {
+          console.log(
+            `[wiki-link:fulltext] directTop1=${ftLinkSummary.directTop1Rate.toFixed(3)} directAboveLink=${ftLinkSummary.directAboveLinkRate.toFixed(3)} reach=${ftLinkSummary.linkTargetReachRate.toFixed(3)}`,
+          )
+        }
+        expect(
+          ftLinkSummary.linkTargetReachRate,
+          '纯全文路径应至少有部分双链目标扩散进入 Top-5，避免退化为空检验',
+        ).toBeGreaterThan(0)
         expect(ftLinkSummary.directTop1Rate).toBeGreaterThanOrEqual(
           WIKI_LINK_THRESHOLDS.fulltext.directTop1Rate,
         )
@@ -479,6 +489,9 @@ describe.skipIf(!testDatabaseUrl)(
             useQueryFocus: true,
           })
 
+          const neutralEmbedBefore = fakeAi!.requests.filter((r) =>
+            r.path.endsWith('/embeddings'),
+          ).length
           let neutralDegraded = 0
           const neutralByQueryText = new Map<string, RankedRetrievalHit[]>()
           for (const queryText of uniqueSceneQueryTexts) {
@@ -501,12 +514,17 @@ describe.skipIf(!testDatabaseUrl)(
               })),
             )
           }
+          const neutralEmbedDelta =
+            fakeAi!.requests.filter((r) => r.path.endsWith('/embeddings')).length -
+            neutralEmbedBefore
 
           if (mode === 'fulltext') {
             expect(focusedBatch.embedReqDelta).toBe(0)
+            expect(neutralEmbedDelta).toBe(0)
           } else {
             expect(focusedBatch.degradedCount + neutralDegraded).toBe(0)
             expect(focusedBatch.embedReqDelta).toBe(sceneConflictQueries.length)
+            expect(neutralEmbedDelta).toBe(uniqueSceneQueryTexts.length)
           }
 
           const sceneSummary = evaluateSceneConflictSlice(
@@ -540,38 +558,35 @@ describe.skipIf(!testDatabaseUrl)(
           ).toBeGreaterThanOrEqual(SCENE_CONFLICT_THRESHOLDS.neutralBothRetainedRate)
         }
 
-        // 场域焦点对照：同查询在 work 与 personal 场域焦点下切换首位排序
-        const workRanked = await recallEntries(
-          db,
-          masterKey,
-          consoleScope,
-          '定期备份与恢复校验方案',
-          {
-            focus: { envs: [], realms: ['work'], projects: [], runtimes: [] },
-            limit: EVAL_LIMIT,
-            useSemantic: true,
-            includeLinks: true,
-          },
-        )
+        // 场域焦点对照：无信号时双双留在 Top-5，切换 work / personal 焦点时首位翻转（不强求受罚跨场域条目留在 Top-5）
+        const backupQuery = '定期备份与恢复校验方案'
+        const neutralBackupRanked = await recallEntries(db, masterKey, consoleScope, backupQuery, {
+          focus: NEUTRAL_FOCUS,
+          limit: EVAL_LIMIT,
+          useSemantic: true,
+          includeLinks: true,
+        })
+        const neutralBackupIds = neutralBackupRanked.map((c) => corpusIdByShortId.get(c.shortId))
+        expect(neutralBackupIds).toContain('db-backup-verify')
+        expect(neutralBackupIds).toContain('home-nas-backup')
+
+        const workRanked = await recallEntries(db, masterKey, consoleScope, backupQuery, {
+          focus: { envs: [], realms: ['work'], projects: [], runtimes: [] },
+          limit: EVAL_LIMIT,
+          useSemantic: true,
+          includeLinks: true,
+        })
         const workIds = workRanked.map((c) => corpusIdByShortId.get(c.shortId))
         expect(workIds[0]).toBe('db-backup-verify')
-        expect(workIds).toContain('home-nas-backup')
 
-        const personalRanked = await recallEntries(
-          db,
-          masterKey,
-          consoleScope,
-          '定期备份与恢复校验方案',
-          {
-            focus: { envs: [], realms: ['personal'], projects: [], runtimes: [] },
-            limit: EVAL_LIMIT,
-            useSemantic: true,
-            includeLinks: true,
-          },
-        )
+        const personalRanked = await recallEntries(db, masterKey, consoleScope, backupQuery, {
+          focus: { envs: [], realms: ['personal'], projects: [], runtimes: [] },
+          limit: EVAL_LIMIT,
+          useSemantic: true,
+          includeLinks: true,
+        })
         const personalIds = personalRanked.map((c) => corpusIdByShortId.get(c.shortId))
         expect(personalIds[0]).toBe('home-nas-backup')
-        expect(personalIds).toContain('db-backup-verify')
       },
       EVAL_TIMEOUT_MS,
     )

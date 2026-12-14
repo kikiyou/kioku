@@ -132,15 +132,23 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
           category: 'wiki-link',
           query: '无双链关系',
           expectedIds: ['e-2', 'e-3'],
-          directHitIds: ['e-2'],
-          linkTargetIds: ['e-3'],
+          directHitIds: ['e-2', 'e-2'],
+          linkTargetIds: ['e-3', 'e-3'],
         },
         {
           id: 'q-bad-scene',
           category: 'scene-conflict',
           query: '缺场景信号',
           expectedIds: ['e-2'],
-          conflictDistractorIds: ['e-2'],
+          conflictDistractorIds: ['e-2', 'e-2'],
+        },
+        {
+          id: 'q-bad-focus',
+          category: 'scene-conflict',
+          query: '非法焦点标签',
+          expectedIds: ['e-2'],
+          focus: { projects: ['BadSlug'] },
+          conflictDistractorIds: ['e-3'],
         },
       ],
       offTopicQueries: [],
@@ -155,8 +163,12 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     expect(errors.some((e) => e.includes('至少应包含 3 条 nearDuplicateClusterIds'))).toBe(true)
     expect(errors.some((e) => e.includes('distinctAspectId 不能属于近义簇'))).toBe(true)
     expect(errors.some((e) => e.includes('不存在一跳双链关系'))).toBe(true)
+    expect(errors.some((e) => e.includes('存在重复的 directHitId：e-2'))).toBe(true)
+    expect(errors.some((e) => e.includes('存在重复的 linkTargetId：e-3'))).toBe(true)
     expect(errors.some((e) => e.includes('必须指定非空 focus 场景信号'))).toBe(true)
+    expect(errors.some((e) => e.includes('存在重复的 conflictDistractorId：e-2'))).toBe(true)
     expect(errors.some((e) => e.includes('conflictDistractorId 与 expectedIds 重叠'))).toBe(true)
+    expect(errors.some((e) => e.includes('包含非法场景标签：BadSlug'))).toBe(true)
     expect(errors.some((e) => e.includes('offTopicQueries'))).toBe(true)
   })
 
@@ -290,6 +302,14 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
         nearDuplicateClusterIds: ['cdn-1', 'cdn-2', 'cdn-3', 'cdn-4', 'cdn-5'],
         distinctAspectId: 'cdn-distinct',
       },
+      {
+        id: 'q-nd-unrecalled',
+        category: 'near-duplicate',
+        query: '完全漏召回的不同侧面',
+        expectedIds: ['es-distinct'],
+        nearDuplicateClusterIds: ['es-1', 'es-2', 'es-3', 'es-4', 'es-5'],
+        distinctAspectId: 'es-distinct',
+      },
     ]
     const ndResults = new Map<string, RankedRetrievalHit[]>([
       [
@@ -313,23 +333,38 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
           { corpusId: 'other', score: 0.5 },
         ],
       ],
+      [
+        'q-nd-unrecalled',
+        [
+          { corpusId: 'es-1', score: 0.8 },
+          { corpusId: 'other-1', score: 0.6 },
+          { corpusId: 'other-2', score: 0.5 },
+          { corpusId: 'other-3', score: 0.4 },
+          { corpusId: 'other-4', score: 0.3 },
+        ],
+      ],
     ])
     const ndSummary = evaluateNearDuplicateSlice(ndQueries, ndResults)
-    expect(ndSummary.total).toBe(2)
+    expect(ndSummary.total).toBe(3)
     expect(ndSummary.clusterHitAt5Rate).toBe(1)
-    expect(ndSummary.clusterOccupancyAt5).toBeCloseTo((1.0 + 0.6) / 2, 6)
-    expect(ndSummary.excessRedundancyAt5).toBeCloseTo((0.8 + 0.4) / 2, 6)
-    expect(ndSummary.clusterFullAt5Rate).toBeCloseTo(0.5, 6)
-    expect(ndSummary.distinctHitAt5Rate).toBeCloseTo(0.5, 6)
-    expect(ndSummary.distinctHitAt10Rate).toBe(1)
-    expect(ndSummary.distinctSqueezedOutRate).toBeCloseTo(0.5, 6)
+    expect(ndSummary.clusterOccupancyAt5).toBeCloseTo((1.0 + 0.6 + 0.2) / 3, 6)
+    expect(ndSummary.excessRedundancyAt5).toBeCloseTo((0.8 + 0.4 + 0) / 3, 6)
+    expect(ndSummary.clusterFullAt5Rate).toBeCloseTo(1 / 3, 6)
+    expect(ndSummary.distinctHitAt5Rate).toBeCloseTo(1 / 3, 6)
+    expect(ndSummary.distinctHitAt10Rate).toBeCloseTo(2 / 3, 6)
+    // q-nd-unrecalled 未进入 Top-10 且无近义簇冗余，不应误算为被近重复挤出
+    expect(ndSummary.distinctSqueezedOutRate).toBeCloseTo(1 / 3, 6)
+    expect(ndSummary.perQuery[0]?.distinctSqueezedOut).toBe(1)
+    expect(ndSummary.perQuery[1]?.distinctSqueezedOut).toBe(0)
+    expect(ndSummary.perQuery[2]?.distinctSqueezedOut).toBe(0)
     expect(ndSummary.perQuery[0]?.distinctRank).toBeNull()
     expect(ndSummary.perQuery[0]?.distinctRankAt10).toBe(6)
     expect(ndSummary.perQuery[1]?.distinctRank).toBe(2)
+    expect(ndSummary.perQuery[2]?.distinctRankAt10).toBeNull()
     const ndReport = formatNearDuplicateReport('unit-nd', ndSummary)
-    expect(ndReport).toContain('occupancy@5=0.800')
-    expect(ndReport).toContain('distinctHit@10=1.000')
-    expect(ndReport).toContain('squeezedOut=0.500')
+    expect(ndReport).toContain('occupancy@5=0.600')
+    expect(ndReport).toContain('distinctHit@10=0.667')
+    expect(ndReport).toContain('squeezedOut=0.333')
     expect(ndReport).toContain('distinct=s3-distinct@OUT(top10:6)')
 
     const linkQueries: RetrievalQueryCase[] = [
@@ -360,6 +395,31 @@ describe('检索回归评测语料与指标计算（纯逻辑）', () => {
     expect(linkSummary.linkTargetReachRate).toBe(1)
     expect(linkSummary.baselineLeakCount).toBe(0)
     expect(linkSummary.completeAt5).toBe(1)
+
+    // 负向边界：无关纯双链噪声反超直接命中应判 directAboveLink=0，且基线泄漏应被计数
+    const noisyWithLinks = new Map<string, RankedRetrievalHit[]>([
+      [
+        'q-link-1',
+        [
+          { corpusId: 'noise-link', score: 0.8, via: ['link'] },
+          { corpusId: 'inv', score: 0.75, via: ['semantic', 'fulltext'] },
+          { corpusId: 'fx', score: 0.41, via: ['link'] },
+        ],
+      ],
+    ])
+    const leakedWithoutLinks = new Map<string, RankedRetrievalHit[]>([
+      [
+        'q-link-1',
+        [
+          { corpusId: 'inv', score: 0.75, via: ['semantic', 'fulltext'] },
+          { corpusId: 'fx', score: 0.4, via: ['fulltext'] },
+        ],
+      ],
+    ])
+    const badLinkSummary = evaluateWikiLinkSlice(linkQueries, noisyWithLinks, leakedWithoutLinks)
+    expect(badLinkSummary.directTop1Rate).toBe(0)
+    expect(badLinkSummary.directAboveLinkRate).toBe(0)
+    expect(badLinkSummary.baselineLeakCount).toBe(1)
 
     const sceneQueries: RetrievalQueryCase[] = [
       {
