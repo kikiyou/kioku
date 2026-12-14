@@ -31,6 +31,8 @@ vi.mock('../../models/client', async (importOriginal) => {
 
 import {
   buildDreamMessages,
+  buildEpisodeReconcileMessages,
+  buildHabitDistillMessages,
   buildTidyMessages,
   evaluateDreamResponse,
   evaluateTidyResponse,
@@ -458,6 +460,180 @@ describe('previewSingleTidy 槽位分流与免重写快路径', () => {
           relation: '排错对照',
           reason: '排障时对照查阅',
         },
+      ])
+    }
+  })
+
+  it('habitDistillSystem、episodeReconcileSystem 与 tidySystem 三语提示词显式声明字段名与元信息边界', () => {
+    const ep1 = makePromptItem({
+      id: 'ep-1',
+      shortId: 'm-234epa',
+      kind: 'episode',
+      title: '习惯 1',
+    })
+    const ep2 = makePromptItem({
+      id: 'ep-2',
+      shortId: 'm-234epb',
+      kind: 'episode',
+      title: '习惯 2',
+    })
+    const entry = makePromptItem({
+      id: 'en-1',
+      shortId: 'm-234ena',
+      kind: 'entry',
+      title: '规范记忆',
+    })
+    const updatedPrefixByLocale = { en: 'updated', 'zh-CN': '更新于', 'zh-TW': '更新於' } as const
+    for (const locale of ['en', 'zh-CN', 'zh-TW'] as const) {
+      const habitMsgs = buildHabitDistillMessages(
+        [ep1, ep2],
+        [entry],
+        {
+          realms: ['personal'],
+          episodeCount: 2,
+          distinctSessions: 2,
+          projects: ['kioku'],
+          devices: [],
+          dateRange: null,
+        },
+        locale,
+      )
+      expect(habitMsgs[0]!.content).toContain('"kind":"update"|"distill_episode"')
+      expect(habitMsgs[0]!.content).toContain('"target_short_ids"')
+      expect(habitMsgs[0]!.content).not.toContain('"topics":[...]')
+
+      const epReconcileMsgs = buildEpisodeReconcileMessages(ep1, [entry], locale)
+      expect(epReconcileMsgs[0]!.content).toContain('"kind":"update"|"distill_episode"')
+      expect(epReconcileMsgs[0]!.content).toContain('"source_short_id":"m-xxxxxx"')
+      expect(epReconcileMsgs[0]!.content).not.toMatch(/"source_short_id":"(required|仅|僅)/)
+
+      const tidyMsgs = buildTidyMessages(entry, ['kioku'], locale)
+      expect(tidyMsgs[0]!.content).toContain('`|`')
+      expect(tidyMsgs[0]!.content).toContain(updatedPrefixByLocale[locale])
+      expect(tidyMsgs[1]!.content).toContain(updatedPrefixByLocale[locale])
+    }
+  })
+
+  it('evaluateDreamResponse 兼容省略或空白 kind 时回退 action，严格约束非法 kind 与 allowedKinds', () => {
+    const ep1 = makePromptItem({
+      id: 'ep-1',
+      shortId: 'm-234epa',
+      kind: 'episode',
+      title: '偏好 1',
+      realms: ['personal'],
+    })
+    const ep2 = makePromptItem({
+      id: 'ep-2',
+      shortId: 'm-234epb',
+      kind: 'episode',
+      title: '偏好 2',
+      realms: ['personal'],
+    })
+    const entry1 = makePromptItem({
+      id: 'en-1',
+      shortId: 'm-234ena',
+      kind: 'entry',
+      title: '旧版配置',
+      realms: ['personal'],
+    })
+    const entry2 = makePromptItem({
+      id: 'en-2',
+      shortId: 'm-234enb',
+      kind: 'entry',
+      title: '部署约定',
+      content: '## 部署约定\n- 旧部署命令。',
+      realms: ['personal'],
+    })
+    const catalog = new Map<string, DreamPromptItem>([
+      [ep1.shortId, ep1],
+      [ep2.shortId, ep2],
+      [entry1.shortId, entry1],
+      [entry2.shortId, entry2],
+    ])
+
+    // 1. action 合法回退 + allowedKinds 真正作用于合法的 entry mark_stale
+    const raw = JSON.stringify({
+      suggestions: [
+        {
+          action: ' DISTILL_EPISODE ',
+          target_short_ids: [ep1.shortId, ep2.shortId],
+          title: 'PR 拆分规范',
+          content: '- 按职责拆分 PR，合并后清理分支。',
+          projects: [],
+          reason: '在 2 次会话中重复提出',
+        },
+        {
+          action: 'mark_stale',
+          target_short_ids: [entry1.shortId],
+          reason: '已由新架构替代',
+        },
+      ],
+    })
+    const unrestricted = evaluateDreamResponse(raw, catalog, { locale: 'zh-CN' })
+    expect(unrestricted.status).toBe('ok')
+    if (unrestricted.status === 'ok') {
+      expect(unrestricted.proposals.map((p) => p.kind)).toEqual(['distill_episode', 'mark_stale'])
+    }
+    const restricted = evaluateDreamResponse(raw, catalog, {
+      allowedKinds: new Set(['distill_episode', 'update']),
+      locale: 'zh-CN',
+    })
+    expect(restricted.status).toBe('ok')
+    if (restricted.status === 'ok') {
+      expect(restricted.proposals).toHaveLength(1)
+      expect(restricted.proposals[0]?.kind).toBe('distill_episode')
+      expect(restricted.proposals[0]?.entryIds).toEqual([ep1.id, ep2.id])
+      expect(restricted.proposals[0]?.proposedProjects).toEqual([])
+    }
+
+    // 2. 边界行为：显式 kind 优先、非空非法或非字符串 kind 不回退 action、空白 kind 回退、tidy/未知 action 拒绝
+    const edgeRaw = JSON.stringify({
+      suggestions: [
+        {
+          kind: ' UPDATE ',
+          action: 'mark_stale',
+          target_short_ids: [entry2.shortId],
+          content: '- 保留最新部署命令。',
+          reason: '显式 kind 优先于 action',
+        },
+        {
+          kind: 'noop',
+          action: 'mark_stale',
+          target_short_ids: [entry1.shortId],
+          reason: '非空非法 kind 应失败关闭而不回退 action',
+        },
+        {
+          kind: 123,
+          action: 'mark_stale',
+          target_short_ids: [entry1.shortId],
+          reason: '非字符串 kind 应失败关闭而不回退 action',
+        },
+        {
+          kind: '   ',
+          action: 'mark_stale',
+          target_short_ids: [entry1.shortId],
+          reason: '纯空白 kind 回退到合法 action',
+        },
+        {
+          action: 'tidy',
+          target_short_ids: [entry2.shortId],
+          content: '- 不应通过 standard/cross 解析。',
+          reason: 'tidy 不属于 evaluateDreamResponse 允许类型',
+        },
+        {
+          action: 'create',
+          target_short_ids: [entry2.shortId],
+          content: '- 未知动作类型。',
+          reason: '未知 action 必须丢弃',
+        },
+      ],
+    })
+    const edgeRes = evaluateDreamResponse(edgeRaw, catalog, { locale: 'zh-CN' })
+    expect(edgeRes.status).toBe('ok')
+    if (edgeRes.status === 'ok') {
+      expect(edgeRes.proposals.map((p) => ({ kind: p.kind, entryIds: p.entryIds }))).toEqual([
+        { kind: 'update', entryIds: [entry2.id] },
+        { kind: 'mark_stale', entryIds: [entry1.id] },
       ])
     }
   })
